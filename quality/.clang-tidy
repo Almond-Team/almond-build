@@ -1,0 +1,12 @@
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  modernize-*,
+  portability-*,
+  clang-analyzer-*,
+  clang-diagnostic-cast-align,
+  cppcoreguidelines-*,
+  readability-*
+WarningsAsErrors: 'bugprone-narrowing-conversions,bugprone-implicit-widening-of-multiplication-result,clang-analyzer-*'
+HeaderFilterRegex: '.*[/\\]almond[/\\]qualification[/\\].*'

@@ -1,0 +1,15 @@
+{
+    "version": "0.5",
+    "requires": [
+        "openblas/0.3.30#35f7d32bb9d74edb9e83dab5ba5eb117%1796148225.4304893",
+        "eigen/5.0.1#5f0f72e012979ebc4dfc038c701b81ea%1782832367.568",
+        "almond-qualification-blas/0.1.0#4c85a0af3f5ff33d1364a9a2bf1b4e65%1796148735.3942163"
+    ],
+    "build_requires": [
+        "cmake/3.31.12#71c3a0c80cc89cde62956db9e69550e0%1793881533.662"
+    ],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1796148735.0071507"
+    ],
+    "config_requires": []
+}

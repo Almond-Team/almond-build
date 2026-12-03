@@ -1,0 +1,164 @@
+diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchain/windows_cc_configure.bzl
+--- a/cc/private/toolchain/windows_cc_configure.bzl
++++ b/cc/private/toolchain/windows_cc_configure.bzl
+@@ -849,6 +849,8 @@
+             "%{clang_cl_env_include_" + target_arch + "}": "clang_cl_not_found",
+             "%{clang_cl_env_lib_" + target_arch + "}": "clang_cl_not_found",
+             "%{clang_cl_cl_path_" + target_arch + "}": error_script,
++            "%{clang_cl_scanner_" + target_arch + "}": "cpp-module-deps-scanner_not_found",
++            "%{clang_cl_scanner_input_" + target_arch + "}": "",
+             "%{clang_cl_link_path_" + target_arch + "}": error_script,
+             "%{clang_cl_lib_path_" + target_arch + "}": error_script,
+             "%{clang_cl_ml_path_" + target_arch + "}": error_script,
+@@ -862,6 +864,29 @@
+     clang_cl_path = find_llvm_tool(repository_ctx, llvm_path, "clang-cl.exe")
+     lld_link_path = find_llvm_tool(repository_ctx, llvm_path, "lld-link.exe")
+     llvm_lib_path = find_llvm_tool(repository_ctx, llvm_path, "llvm-lib.exe")
++    link_path = lld_link_path
++    scanner = "cpp-module-deps-scanner_not_found"
++    scanner_input = ""
++    if target_arch == "x64":
++        selected_linker = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_CLANG_LINKER")
++        if selected_linker:
++            if not repository_ctx.path(selected_linker).exists:
++                auto_configure_fail("Configured clang-cl linker was not found: " + selected_linker)
++            link_path = selected_linker.replace("\\", "/")
++        scanner_tool = find_llvm_tool(repository_ctx, llvm_path, "clang-scan-deps.exe")
++        if scanner_tool:
++            scanner = "clang_cl_deps_scanner.bat"
++            scanner_input = ', "%s"' % scanner
++            repository_ctx.file(scanner, "\r\n".join([
++                "@echo off",
++                "setlocal DisableDelayedExpansion",
++                '"%s" -format=p1689 -- "%s" -xc++ %%* > "%%DEPS_SCANNER_OUTPUT_FILE%%"' % (
++                    scanner_tool.replace("/", "\\").replace("%", "%%"),
++                    clang_cl_path.replace("/", "\\").replace("%", "%%"),
++                ),
++                "exit /b %ERRORLEVEL%",
++                "",
++            ]))
+ 
+     clang_version = _get_clang_version(repository_ctx, clang_cl_path)
+     clang_dir = _get_clang_dir(repository_ctx, llvm_path, clang_version)
+@@ -877,7 +902,9 @@
+         "%{clang_cl_env_lib_" + target_arch + "}": msvc_vars["%{msvc_env_lib_" + target_arch + "}"] + ";" + clang_lib_path,
+         "%{clang_cl_cxx_builtin_include_directories_" + target_arch + "}": clang_cl_include_directories,
+         "%{clang_cl_cl_path_" + target_arch + "}": clang_cl_path,
+-        "%{clang_cl_link_path_" + target_arch + "}": lld_link_path,
++        "%{clang_cl_link_path_" + target_arch + "}": link_path,
++        "%{clang_cl_scanner_" + target_arch + "}": scanner,
++        "%{clang_cl_scanner_input_" + target_arch + "}": scanner_input,
+         "%{clang_cl_lib_path_" + target_arch + "}": llvm_lib_path,
+         "%{clang_cl_ml_path_" + target_arch + "}": clang_cl_path,
+         # LLVM's lld-link.exe doesn't support /DEBUG:FASTLINK.
+diff --git a/cc/private/toolchain/BUILD.windows.tpl b/cc/private/toolchain/BUILD.windows.tpl
+--- a/cc/private/toolchain/BUILD.windows.tpl
++++ b/cc/private/toolchain/BUILD.windows.tpl
+@@ -56,7 +56,7 @@
+ 
+ filegroup(
+     name = "clangcl_compiler_files",
+-    srcs = [":builtin_include_directory_paths_clangcl"]
++    srcs = [":builtin_include_directory_paths_clangcl"%{clang_cl_scanner_input_x64}]
+ )
+ 
+ filegroup(
+@@ -634,6 +634,7 @@
+     cxx_builtin_include_directories = [%{clang_cl_cxx_builtin_include_directories_x64}],
+     tool_paths = {
+         "ar": "%{clang_cl_lib_path_x64}",
++        "cpp-module-deps-scanner": "%{clang_cl_scanner_x64}",
+         "ml": "%{clang_cl_ml_path_x64}",
+         "cpp": "%{clang_cl_cl_path_x64}",
+         "gcc": "%{clang_cl_cl_path_x64}",
+diff --git a/cc/private/toolchain/windows_cc_toolchain_config.bzl b/cc/private/toolchain/windows_cc_toolchain_config.bzl
+--- a/cc/private/toolchain/windows_cc_toolchain_config.bzl
++++ b/cc/private/toolchain/windows_cc_toolchain_config.bzl
+@@ -342,10 +342,7 @@
+                 flag_set(
+                     flag_groups = [
+                         flag_group(
+-                            flags = [
+-                                "/TP",
+-                                "/interface",
+-                            ],
++                            flags = ["-xc++-module"] if ctx.attr.compiler == "clang-cl" else ["/TP", "/interface"],
+                         ),
+                     ],
+                 ),
+@@ -1002,9 +999,10 @@
+ 
+         no_legacy_features_feature = feature(name = "no_legacy_features")
+ 
++        clang_depfiles = ctx.attr.tool_paths.get("cpp-module-deps-scanner") == "clang_cl_deps_scanner.bat"
+         parse_showincludes_feature = feature(
+             name = "parse_showincludes",
+-            enabled = ctx.attr.supports_parse_showincludes,
++            enabled = ctx.attr.supports_parse_showincludes and not clang_depfiles,
+             flag_sets = [
+                 flag_set(
+                     actions = [
+@@ -1039,11 +1037,27 @@
+             ],
+         )
+ 
+-        # MSVC does not emit .d files.
+-        no_dotd_file_feature = feature(
+-            name = "no_dotd_file",
+-            enabled = True,
+-        )
++        # Use Clang depfiles so Bazel keeps discovered headers and PCM inputs.
++        dependency_file_feature = feature(
++            name = "dependency_file",
++            enabled = clang_depfiles,
++            flag_sets = [flag_set(
++                actions = [
++                    ACTION_NAMES.preprocess_assemble,
++                    ACTION_NAMES.c_compile,
++                    ACTION_NAMES.linkstamp_compile,
++                    ACTION_NAMES.cpp_compile,
++                    ACTION_NAMES.cpp_header_parsing,
++                    ACTION_NAMES.cpp_module_deps_scanning,
++                    ACTION_NAMES.cpp20_module_compile,
++                ],
++                flag_groups = [flag_group(
++                    flags = ["/clang:-MD", "/clang:-MF", "/clang:%{dependency_file}"],
++                    expand_if_available = "dependency_file",
++                )],
++            )],
++        )
++        no_dotd_file_feature = feature(name = "no_dotd_file", enabled = not clang_depfiles)
+ 
+         shorten_virtual_includes_feature = feature(
+             name = "shorten_virtual_includes",
+@@ -1416,6 +1430,7 @@
+             external_include_paths_feature,
+             preprocessor_defines_feature,
+             parse_showincludes_feature,
++            dependency_file_feature,
+             no_dotd_file_feature,
+             shorten_virtual_includes_feature,
+             skip_virtual_includes_feature,
+@@ -1790,7 +1805,7 @@
+                 ],
+                 flag_groups = [
+                     flag_group(
+-                        flags = ["/ifcOutput%{cpp_module_output_file}"],
++                        flags = ["/clang:-fmodule-output=%{cpp_module_output_file}"] if ctx.attr.compiler == "clang-cl" else ["/ifcOutput%{cpp_module_output_file}"],
+                         expand_if_available = "cpp_module_output_file",
+                     ),
+                 ],
+diff --git a/cc/private/compile/compile.bzl b/cc/private/compile/compile.bzl
+--- a/cc/private/compile/compile.bzl
++++ b/cc/private/compile/compile.bzl
+@@ -624,7 +624,9 @@
+     if gen_modmap_tool == None:
+         fail("the 'generate_modmap' tool is not defined in the C++ toolchain")
+     args = actions.args()
+-    args.add(cc_toolchain.compiler)
++    # Both Clang driver modes use the same named module map in Bazel 9.2.
++    compiler = cc_toolchain.compiler
++    args.add("clang" if compiler == "clang-cl" else compiler)
+     args.add(ddi_file)
+     args.add(modules_info_file)
+     args.add(modmap_file)

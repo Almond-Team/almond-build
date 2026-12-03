@@ -1,0 +1,69 @@
+# Local C++ build trees and compiler/linker output
+/build/
+/out/
+/test_package/build/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ipdb
+*.iobj
+*.ilk
+*.exp
+*.idb
+*.pch
+*.gch
+*.ipch
+*.dwo
+*.tlog
+
+# Xmake configuration, project generation and compilation database
+.xmake/
+compile_commands.json
+
+# Conan local output, cache and Python bytecode
+.conan/
+.conan2/
+__pycache__/
+*.py[cod]
+*.egg-info/
+conan_deps.lua
+conan_toolchain.lua
+conanbuildinfo*.xmake.lua
+conanbuild.bat
+conanbuild.ps1
+conanbuild.sh
+conanbuildenv-*
+conanrun.bat
+conanrun.ps1
+conanrun.sh
+conanrunenv-*
+deactivate_conanbuild*
+deactivate_conanrun*
+
+# Rider personal settings and Visual Studio local state
+**/.idea/**/workspace.xml
+**/.idea/**/shelf/
+**/.idea/**/httpRequests/
+**/.idea/**/dataSources.local.xml
+**/.idea/**/dataSources/
+*.DotSettings.user
+*.vcxproj.user
+*.suo
+.vs/
+
+# Bazel convenience links at the checkout root
+/bazel-almond-build
+bazel-builtin-bazel
+bazel-bin
+bazel-out
+bazel-testlogs
+
+# Local Graphify index and caches
+/graphify-out/

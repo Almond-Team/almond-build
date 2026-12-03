@@ -1,0 +1,52 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//:bazel/rules/test.bzl", "almond_test")
+
+cc_library(
+    name = "projection_header",
+    hdrs = ["include/almond/qualification/projection.hpp"],
+    includes = ["include"],
+)
+
+cc_library(
+    name = "projection_module",
+    features = ["cpp_modules"],
+    module_interfaces = ["src/projection.cppm"],
+    deps = [":projection_header"],
+)
+
+almond_test(
+    name = "projection_tests",
+    srcs = glob(["tests/*.cpp"]),
+    features = ["cpp_modules"],
+    local_defines = ["EIGEN_MPL2_ONLY"],
+    deps = [
+        ":projection_header",
+        ":projection_module",
+        "@eigen//:eigen-eigen3",
+    ],
+)
+
+cc_library(
+    name = "invalid_dimension",
+    srcs = ["negative/invalid_dimension.cpp"],
+    tags = ["manual"],
+    deps = [":projection_header"],
+)
+
+platform(
+    name = "msvc",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+        "@rules_cc//cc/private/toolchain:msvc",
+    ],
+)
+
+platform(
+    name = "clang_cl",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+        "@rules_cc//cc/private/toolchain:clang-cl",
+    ],
+)

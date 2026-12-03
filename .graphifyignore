@@ -1,0 +1,43 @@
+# Build trees and generated integration files
+/build/
+/out/
+/test_package/build/
+.xmake/
+.conan/
+.conan2/
+__pycache__/
+compile_commands.json
+conan_deps.lua
+conan_toolchain.lua
+conanbuildinfo*.xmake.lua
+conanbuild.bat
+conanbuild.ps1
+conanbuild.sh
+conanbuildenv-*
+conanrun.bat
+conanrun.ps1
+conanrun.sh
+conanrunenv-*
+deactivate_conanbuild*
+deactivate_conanrun*
+/bazel-almond-build
+bazel-builtin-bazel
+bazel-bin
+bazel-out
+bazel-testlogs
+
+# IDE metadata, including settings tracked for the team
+.idea/
+.vs/
+*.sln
+*.slnx
+*.vcxproj
+*.vcxproj.*
+*.DotSettings
+*.DotSettings.user
+
+# Imported code, installed agent skills and Graphify output
+/third_party/
+/vendor/
+/.agents/skills/
+/graphify-out/

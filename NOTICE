@@ -1,0 +1,21 @@
+Almond Build
+Copyright (c) 2026 Хитров Владислав Витальевич (Almond)
+Original author: Хитров Владислав Витальевич
+Original project: https://github.com/Almond-Team/almond-build
+
+The original Almond Build software and documentation are licensed under
+the Almond Build Noncommercial License 1.0. See LICENSE.
+
+Third-party material
+
+The following patches contain excerpts from Bazel rules_cc 0.2.25 and
+show changes made for Almond Build:
+
+  examples/qualification/builtin-bazel/rules_cc-clang-cl-modules.patch
+  examples/qualification/builtin-bazel/rules_cc-msvc-utf8.patch
+  examples/qualification/instrumentation/consumer/rules_cc-clang-cl-runtime.patch
+
+Upstream excerpts: Copyright 2016, 2018, 2019, 2025 The Bazel Authors.
+The upstream rules_cc material is licensed under Apache License 2.0.
+Upstream: https://github.com/bazelbuild/rules_cc/tree/0.2.25
+License text: LICENSES/Apache-2.0.txt

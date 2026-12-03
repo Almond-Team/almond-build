@@ -1,0 +1,52 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+cc_library(
+    name = "module",
+    srcs = ["core.cpp"],
+    hdrs = ["almond/core.hpp"],
+    module_interfaces = ["partition.cppm", "qualification.cppm"],
+    features = ["cpp_modules"],
+)
+
+cc_binary(
+    name = "importer",
+    srcs = ["importer.cpp"],
+    deps = [":module"],
+    features = ["cpp_modules"],
+)
+
+cc_binary(
+    name = "independent",
+    srcs = ["independent.cpp"],
+)
+
+cc_binary(
+    name = "standard_library_import",
+    srcs = ["std_probe.cpp"],
+    features = ["cpp_modules"],
+)
+
+cc_binary(
+    name = "header_unit_import",
+    srcs = ["header_probe.cpp", "probe_value.hpp"],
+    features = ["cpp_modules"],
+)
+
+platform(
+    name = "msvc",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+        "@rules_cc//cc/private/toolchain:msvc",
+    ],
+)
+
+platform(
+    name = "clang_cl",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:windows",
+        "@rules_cc//cc/private/toolchain:clang-cl",
+    ],
+)

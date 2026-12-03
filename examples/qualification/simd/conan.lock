@@ -1,0 +1,10 @@
+{
+    "version": "0.5",
+    "requires": [
+        "xsimd/14.3.0#87ad32236f16c41de3fd2f36cd19bf3d%1794822474.854",
+        "highway/1.4.0#96e316cc0703d31a89fa299e24228050%1777987748.939"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

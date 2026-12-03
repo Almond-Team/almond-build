@@ -1,0 +1,22 @@
+set_project("@PROJECT_NAME@")
+set_xmakever("3.1.2")
+add_rules("mode.debug", "mode.release", "mode.releasedbg")
+
+option("almond_conan_dir")
+set_description("Directory prepared by the selected Conan profiles")
+option_end()
+
+local metadata = get_config("almond_conan_dir")
+if metadata then
+    includes(path.join(metadata, "almond-conan.lua"))
+end
+
+target("@PROJECT_NAME@")
+set_kind("@XMAKE_KIND@")
+add_rules("almond.conan")
+add_files("src/*.cpp")
+@XMAKE_HEADERS@
+@XMAKE_TEST@
+target_end()
+
+includes("almond-components.lua")

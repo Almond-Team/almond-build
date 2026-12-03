@@ -1,0 +1,9 @@
+{
+    "version": "0.5",
+    "requires": [
+        "almond-minimal/1.0#ba11a0ae45216d45507b14cfe3a627af%1795976943.5366237"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

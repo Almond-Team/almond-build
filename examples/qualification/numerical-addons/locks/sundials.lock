@@ -1,0 +1,11 @@
+{
+    "version": "0.5",
+    "requires": [
+        "sundials/7.5.0#f220362feab17dc12c949121067baf98%1762168198.115"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

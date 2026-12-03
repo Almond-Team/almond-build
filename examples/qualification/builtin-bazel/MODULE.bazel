@@ -1,0 +1,15 @@
+module(name = "almond_qualification", version = "0.1.0")
+
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+# Keep MSVC header discovery and named module scheduling on localized installs.
+single_version_override(
+    module_name = "rules_cc",
+    version = "0.2.25",
+    patches = ["//:rules_cc-msvc-utf8.patch", "//:rules_cc-clang-cl-modules.patch"],
+    patch_strip = 1,
+)
+
+cc_configure = use_extension("@rules_cc//cc:extensions.bzl", "cc_configure_extension")
+use_repo(cc_configure, "local_config_cc")

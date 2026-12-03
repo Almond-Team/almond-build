@@ -1,0 +1,11 @@
+{
+    "version": "0.5",
+    "requires": [
+        "almond-qualification-blas/0.1.0#4c85a0af3f5ff33d1364a9a2bf1b4e65%1796148735.3942163"
+    ],
+    "build_requires": [],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1796148735.0071507"
+    ],
+    "config_requires": []
+}

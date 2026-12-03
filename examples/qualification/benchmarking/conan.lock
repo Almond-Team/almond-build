@@ -1,0 +1,13 @@
+{
+    "version": "0.5",
+    "requires": [
+        "benchmark/1.10.0#7fcf1950d0dfaeb2456561a379daa894%1793610279.35"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1796084336.3836453"
+    ],
+    "config_requires": []
+}

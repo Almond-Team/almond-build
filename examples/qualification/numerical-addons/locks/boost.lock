@@ -1,0 +1,9 @@
+{
+    "version": "0.5",
+    "requires": [
+        "boost/1.91.0#857a04e51881582791677311c881b00d%1790854183.122"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

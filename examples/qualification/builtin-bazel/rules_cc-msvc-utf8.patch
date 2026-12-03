@@ -1,0 +1,108 @@
+diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchain/windows_cc_configure.bzl
+--- a/cc/private/toolchain/windows_cc_configure.bzl
++++ b/cc/private/toolchain/windows_cc_configure.bzl
+@@ -702,6 +702,7 @@
+             "%{msvc_env_path_" + target_arch + "}": "msvc_not_found",
+             "%{msvc_env_lib_" + target_arch + "}": "msvc_not_found",
+             "%{msvc_cl_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
++            "%{msvc_driver_files_" + target_arch + "}": "",
+             "%{msvc_ml_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
+             "%{msvc_link_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
+             "%{msvc_lib_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
+@@ -757,7 +758,28 @@
+     support_debug_fastlink = _is_support_debug_fastlink(repository_ctx, build_tools["LINK"])
+     write_builtin_include_directory_paths(repository_ctx, "msvc", escaped_cxx_include_directories, file_suffix = "_msvc")
+ 
+-    support_parse_showincludes = _is_support_parse_showincludes(repository_ctx, build_tools["CL"], env)
++    cl = build_tools["CL"]
++    driver_files = ""
++    if target_arch == "x64" and not llvm_path:
++        python = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_PYTHON")
++        driver = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_MSVC_DRIVER")
++        if python and driver:
++            # Decode MSVC ANSI output and keep imported IFCs in the action cache.
++            launcher = "msvc_almond_cl.bat"
++            repository_ctx.template("msvc_bazel_driver.py", repository_ctx.path(driver), {}, executable = False)
++            repository_ctx.file(launcher, "\r\n".join([
++                "@echo off",
++                "setlocal DisableDelayedExpansion",
++                '"%s" -B "%%~dp0msvc_bazel_driver.py" "%s" %%*' % (
++                    python.replace("%", "%%"),
++                    cl.replace("/", "\\").replace("%", "%%"),
++                ),
++                "exit /b %ERRORLEVEL%",
++                "",
++            ]))
++            cl = launcher
++            driver_files = '"msvc_almond_cl.bat", "msvc_bazel_driver.py",'
++    support_parse_showincludes = bool(driver_files) or _is_support_parse_showincludes(repository_ctx, cl, env)
+     if not support_parse_showincludes:
+         auto_configure_warning("""
+ Header pruning has been disabled since Bazel failed to recognize the output of /showIncludes.
+@@ -777,7 +799,8 @@
+         "%{msvc_cxx_builtin_include_directories_" + target_arch + "}": "        " + ",\n        ".join(escaped_cxx_include_directories),
+         "%{msvc_env_path_" + target_arch + "}": escape_string(env["PATH"]),
+         "%{msvc_env_lib_" + target_arch + "}": escape_string(env["LIB"]),
+-        "%{msvc_cl_path_" + target_arch + "}": build_tools["CL"],
++        "%{msvc_cl_path_" + target_arch + "}": cl,
++        "%{msvc_driver_files_" + target_arch + "}": driver_files,
+         "%{msvc_ml_path_" + target_arch + "}": build_tools.get("ML", "msvc_arm_toolchain_does_not_support_ml"),
+         "%{msvc_link_path_" + target_arch + "}": build_tools["LINK"],
+         "%{msvc_lib_path_" + target_arch + "}": build_tools["LIB"],
+@@ -866,11 +889,14 @@
+     return clang_cl_vars
+ 
+ def _get_msvc_deps_scanner_vars(repository_ctx, paths, template_vars, target_arch = "x64"):
++    cl = template_vars["%{msvc_cl_path_" + target_arch + "}"]
++    if cl == "msvc_almond_cl.bat":
++        cl = "%~dp0" + cl
+     repository_ctx.template(
+         "msvc_deps_scanner_wrapper_" + target_arch + ".bat",
+         paths["@rules_cc//cc/private/toolchain:msvc_deps_scanner_wrapper.bat.tpl"],
+         {
+-            "%{cc}": template_vars["%{msvc_cl_path_" + target_arch + "}"],
++            "%{cc}": cl,
+         },
+     )
+ 
+diff --git a/cc/private/toolchain/BUILD.windows.tpl b/cc/private/toolchain/BUILD.windows.tpl
+--- a/cc/private/toolchain/BUILD.windows.tpl
++++ b/cc/private/toolchain/BUILD.windows.tpl
+@@ -63,6 +63,7 @@
+     name = "msvc_compiler_files",
+     srcs = [
+         ":builtin_include_directory_paths_msvc",
++        %{msvc_driver_files_x64}
+         "%{msvc_deps_scanner_wrapper_path_x86}",
+         "%{msvc_deps_scanner_wrapper_path_x64}",
+         "%{msvc_deps_scanner_wrapper_path_arm}",
+diff --git a/cc/private/toolchain/windows_cc_toolchain_config.bzl b/cc/private/toolchain/windows_cc_toolchain_config.bzl
+--- a/cc/private/toolchain/windows_cc_toolchain_config.bzl
++++ b/cc/private/toolchain/windows_cc_toolchain_config.bzl
+@@ -1029,6 +1029,8 @@
+                         ACTION_NAMES.cpp_compile,
+                         ACTION_NAMES.cpp_module_compile,
+                         ACTION_NAMES.cpp_header_parsing,
++                        ACTION_NAMES.cpp_module_deps_scanning,
++                        ACTION_NAMES.cpp20_module_compile,
+                     ],
+                     # Force English (and thus a consistent locale) output so that Bazel can parse
+                     # the /showIncludes output without having to guess the encoding.
+@@ -1751,6 +1753,17 @@
+ 
+     cpp_module_modmap_file_feature = feature(
+         name = "cpp_module_modmap_file",
++        env_sets = [
++            env_set(
++                actions = [ACTION_NAMES.cpp_compile, ACTION_NAMES.cpp20_module_compile],
++                with_features = [with_feature_set(features = ["parse_showincludes"])],
++                env_entries = [env_entry(
++                    key = "ALMOND_BAZEL_MODMAP",
++                    value = "%{cpp_module_modmap_file}",
++                    expand_if_available = "cpp_module_modmap_file",
++                )],
++            ),
++        ] if ctx.attr.msvc_cl_path == "msvc_almond_cl.bat" else [],
+         flag_sets = [
+             flag_set(
+                 actions = [

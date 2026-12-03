@@ -1,0 +1,7 @@
+module(name = "almond_release_qualification", version = "0.1.0")
+
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+conan = use_extension("//build/conan:conan_deps_module_extension_rules_cc.bzl", "conan_extension")
+use_repo(conan, "almond-qual-release", "openblas")

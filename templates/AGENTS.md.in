@@ -1,0 +1,5 @@
+# @PROJECT_NAME@
+
+Build and test this project with its selected Almond Build profile.
+Keep the Conan recipe, build definitions and dependency lockfiles under version control.
+Keep generated build outputs under `build/`.

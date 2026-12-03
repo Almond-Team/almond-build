@@ -1,0 +1,10 @@
+{
+    "version": "0.5",
+    "requires": [
+        "onetbb/2023.1.0#e093f6ab7de9b45b14a1c0bd09af038b%1785830469.721",
+        "hwloc/2.15.0#501670454bd8a5b7a4227147c0310eb8%1793179775.146"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

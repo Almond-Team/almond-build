@@ -1,0 +1,5 @@
+/build/
+/.xmake/
+/.vs/
+/graphify-out/
+/vendor/

@@ -1,0 +1,9 @@
+{
+    "version": "0.5",
+    "requires": [
+        "glm/1.0.3#debeffa033a21e12074ba5e361989c90%1782474723.712"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

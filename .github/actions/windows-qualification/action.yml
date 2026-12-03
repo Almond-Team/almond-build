@@ -1,0 +1,101 @@
+name: Prepare Windows qualification
+description: Select the pinned Windows toolchain and generate explicit Conan profiles
+inputs:
+  compiler:
+    required: true
+    description: MSVC or clang-cl
+  cppstd:
+    required: true
+    description: C++ language standard
+  mode:
+    required: true
+    description: Base build mode
+  runtime:
+    default: dynamic
+    description: Conan runtime linkage
+  instrument-package:
+    description: Optional Conan host package to include in the instrumentation scope
+  build-tools:
+    default: 'false'
+    description: Prepare Xmake and Bazel in addition to the profile tools
+outputs:
+  profile-dir:
+    description: Directory containing the host and build profiles and selection
+    value: ${{ steps.profile.outputs.directory }}
+  msbuild:
+    description: MSBuild from the selected Visual Studio installation
+    value: ${{ steps.profile.outputs.msbuild }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7
+      with:
+        python-version: '3.12'
+        architecture: x64
+
+    - uses: actions/cache@v5
+      with:
+        path: build/q/llvm
+        key: windows-x64-llvm-${{ hashFiles('config/windows-tools.json') }}
+
+    - name: Prepare Conan and LLVM
+      shell: pwsh
+      run: |
+        $manifest = Get-Content config/windows-tools.json -Raw | ConvertFrom-Json
+        python -m pip install "conan==$($manifest.tools.conan.version)"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+        $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
+        if ($clang) {
+          $bin = Split-Path $clang.Source
+          if ((& $clang.Source --version | Select-Object -First 1) -match
+            "clang version $([regex]::Escape($manifest.clang_version))\b" -and
+            (Test-Path "$bin/clang-scan-deps.exe")) { exit 0 }
+        }
+        $llvm = Join-Path $PWD 'build/q/llvm'
+        if (!(Test-Path "$llvm/bin/clang-scan-deps.exe")) {
+          $archive = Join-Path $env:RUNNER_TEMP 'almond-llvm.tar.zst'
+          $release = $manifest.llvm_windows_archive
+          Invoke-WebRequest -Uri $release.url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $release.sha256) {
+            throw 'LLVM archive SHA-256 does not match config/windows-tools.json.'
+          }
+          New-Item -ItemType Directory -Force -Path $llvm | Out-Null
+          tar.exe -xf $archive -C $llvm --strip-components 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item -LiteralPath $archive
+        }
+        if (!(Test-Path "$llvm/bin/clang-cl.exe") -or !(Test-Path "$llvm/bin/clang-scan-deps.exe")) {
+          throw 'The pinned LLVM archive did not provide clang-cl and clang-scan-deps.'
+        }
+        "$llvm/bin" >> $env:GITHUB_PATH
+
+    - name: Generate profiles
+      id: profile
+      shell: pwsh
+      env:
+        CELL_COMPILER: ${{ inputs.compiler }}
+        CELL_CPPSTD: ${{ inputs.cppstd }}
+        CELL_MODE: ${{ inputs.mode }}
+        CELL_RUNTIME: ${{ inputs.runtime }}
+        CELL_INSTRUMENT_PACKAGE: ${{ inputs.instrument-package }}
+      run: |
+        $options = @()
+        if ($env:CELL_INSTRUMENT_PACKAGE) {
+          $options += '--instrument-package', $env:CELL_INSTRUMENT_PACKAGE
+        }
+        $profile = python -B scripts/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
+            --compiler $env:CELL_COMPILER --cppstd $env:CELL_CPPSTD --mode $env:CELL_MODE `
+            --runtime $env:CELL_RUNTIME @options | ConvertFrom-Json
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $msbuild = Join-Path $profile.msvc.installation 'MSBuild/Current/Bin/amd64/MSBuild.exe'
+        "directory=$($profile.profiles.directory)" >> $env:GITHUB_OUTPUT
+        "msbuild=$msbuild" >> $env:GITHUB_OUTPUT
+
+    - name: Bootstrap Xmake and Bazel
+      if: inputs.build-tools == 'true'
+      shell: pwsh
+      run: |
+        $tools = python -B scripts/bootstrap.py | ConvertFrom-Json
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        (Split-Path $tools.tools.xmake.path) >> $env:GITHUB_PATH

@@ -1,0 +1,68 @@
+BasedOnStyle: LLVM
+AccessModifierOffset: -4
+AlignConsecutiveAssignments:
+  Enabled: false
+AlignConsecutiveDeclarations:
+  Enabled: false
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Always
+AllowShortBlocksOnASingleLine: Empty
+AllowShortCompoundRequirementOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine:
+  Empty: true
+  Inline: false
+  Other: false
+AllowShortLambdasOnASingleLine: Empty
+AllowShortRecordOnASingleLine: Empty
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterExternBlock: false
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: true
+  BeforeWhile: true
+  SplitEmptyFunction: false
+  SplitEmptyNamespace: false
+  SplitEmptyRecord: false
+BreakBeforeBinaryOperators: None
+BreakBeforeBraces: Custom
+BreakBeforeConceptDeclarations: Always
+BreakBeforeTernaryOperators: false
+BreakTemplateDeclarations: Yes
+ColumnLimit: 120
+DerivePointerAlignment: false
+IncludeBlocks: Regroup
+# Negative priorities keep a matching main header in its delimiter group.
+IncludeCategories:
+  - Regex: '^<'
+    Priority: -2
+  - Regex: '^"'
+    Priority: -1
+  - Regex: '.*'
+    Priority: 1
+IndentCaseBlocks: true
+IndentCaseLabels: true
+IndentExportBlock: true
+IndentRequiresClause: false
+IndentWidth: 4
+MaxEmptyLinesToKeep: 2
+NamespaceIndentation: All
+PointerAlignment: Left
+ReferenceAlignment: Left
+RequiresClausePosition: OwnLine
+SortIncludes:
+  Enabled: true
+SpaceBeforeParens: ControlStatements
+SpacesInAngles: Never
+SpacesInParens: Never
+TabWidth: 4
+UseTab: AlignWithSpaces

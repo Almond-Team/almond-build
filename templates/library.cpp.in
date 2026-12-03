@@ -1,0 +1,6 @@
+#include "@PROJECT_NAME@.hpp"
+
+int @IDENTIFIER@_value() noexcept
+{
+    return 42;
+}

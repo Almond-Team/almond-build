@@ -1,0 +1,6 @@
+{
+  "host_packages": {
+    "eigen": {"version": "5.0.1"},
+    "almond-eigen-bridge": {"version": "0.1", "options": {"alignment": "16"}}
+  }
+}

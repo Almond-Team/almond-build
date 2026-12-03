@@ -1,0 +1,39 @@
+name: Windows optional test frameworks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [base, catch2, snitch]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-qualification
+        id: tools
+        with:
+          compiler: msvc
+          cppstd: '20'
+          mode: profile
+          build-tools: 'true'
+      - name: Verify the selected framework
+        env:
+          PROFILE: ${{ steps.tools.outputs.profile-dir }}
+          FRAMEWORK: ${{ matrix.framework }}
+        run: |
+          python -B tests/verify_optional.py --work build/q/optional --profile-dir "$env:PROFILE" `
+            --probe $env:FRAMEWORK
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-optional-${{ matrix.framework }}
+          path: build/q/optional/report/

@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "xtl/0.8.0#45f1f2f2e5cbff154b59a57dbd6efb55%1747056138.62",
+        "xtensor/0.27.1#0129ff87a5cb948ba66b41f4013c9e54%1783090448.051",
+        "xsimd/13.2.0#9323de8ae31680c0449a1107af9b4547%1794822480.819",
+        "nlohmann_json/3.11.3#45828be26eb619a2e04ca517bb7b828d%1701220705.259"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

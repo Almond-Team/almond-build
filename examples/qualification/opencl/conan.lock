@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "opencl-icd-loader/2025.07.22#4485cccf0de603eb83ecd97a290d482e%1778506143.955",
+        "opencl-headers/2025.07.22#37f30f890e7e61f7baa895c1eb06a692%1778179272.74",
+        "opencl-clhpp-headers/2025.07.22#4eb7c91d676965f46d435c07cd7244bb%1778178594.178",
+        "clblast/1.7.0#92c7594a01beb3df6795a6005613be83%1779872738.45"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

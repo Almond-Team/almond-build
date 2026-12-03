@@ -1,0 +1,3 @@
+[requires]
+almond-eigen-bridge/0.1
+eigen/5.0.1

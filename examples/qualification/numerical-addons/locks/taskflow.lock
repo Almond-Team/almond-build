@@ -1,0 +1,9 @@
+{
+    "version": "0.5",
+    "requires": [
+        "taskflow/4.0.0#506104853175b9fcb1349706e3a12115%1774353942.557"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

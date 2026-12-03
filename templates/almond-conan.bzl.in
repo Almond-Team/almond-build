@@ -1,0 +1,21 @@
+"""Use the Conan packages prepared for the selected Almond profile."""
+
+def _package_impl(repository):
+    manifest = repository.getenv("ALMOND_BAZEL_PACKAGES")
+    if not manifest:
+        fail("Missing Conan package metadata. Run almond build configure.")
+    packages = json.decode(repository.read(repository.path(manifest)))
+    package = packages.get(repository.attr.package_name)
+    if not package:
+        fail("Conan package %s is unavailable for this profile" % repository.attr.package_name)
+    for entry in repository.path(package["package_folder"]).readdir():
+        if entry.basename not in ["BUILD", "BUILD.bazel", "MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"]:
+            repository.symlink(entry, entry.basename)
+    repository.symlink(repository.path(package["build_file"]), "BUILD.bazel")
+
+almond_package = repository_rule(
+    implementation = _package_impl,
+    attrs = {"package_name": attr.string(mandatory = True)},
+    configure = True,
+    local = True,
+)

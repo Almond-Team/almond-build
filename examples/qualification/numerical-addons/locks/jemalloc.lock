@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "jemalloc/5.4.0#99b5a487fa03e765a46fddc27eef4c28%1790691568.889"
+    ],
+    "build_requires": [
+        "msys2/cci.latest#6a11dc17a022da625d87c06a7fe25f00%1793788101.552",
+        "m4/1.4.19#1727f439cf74e83826ec96d0b4904eee%1784541921.659",
+        "automake/1.16.5#b91b7c384c3deaa9d535be02da14d04f%1755524470.56",
+        "autoconf/2.71#51077f068e61700d65bb05541ea1e4b0%1731054366.86"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

@@ -1,0 +1,13 @@
+PROJECT_NAME           = "Almond Build Qualification"
+OUTPUT_DIRECTORY       = "$(ALMOND_DOXYGEN_OUTPUT)"
+INPUT                  = API.md include src
+FILE_PATTERNS          = *.md *.hpp *.cppm
+EXTENSION_MAPPING      = cppm=C++
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = API.md
+GENERATE_HTML          = YES
+GENERATE_XML           = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+QUIET                  = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS

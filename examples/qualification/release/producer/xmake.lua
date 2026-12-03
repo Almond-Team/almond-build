@@ -1,0 +1,21 @@
+set_project("almond-qual-release")
+set_xmakever("3.1.2")
+add_rules("mode.release", "mode.releasedbg")
+
+option("almond_conan_dir")
+    set_showmenu(true)
+option_end()
+
+includes(path.join(get_config("almond_conan_dir"), "almond-conan.lua"))
+
+target("almond_release_fixture")
+    set_kind("shared")
+    set_symbols("debug")
+    add_rules("almond.conan")
+    set_values("almond.conan.components", "eigen::eigen3", "openblas::openblas_component")
+    add_defines("ALMOND_RELEASE_FIXTURE_EXPORTS")
+    add_includedirs("include")
+    add_files("src/api.cpp")
+    add_headerfiles("include/(almond/*.hpp)")
+    add_installfiles("modules/*.cppm", {prefixdir = "modules"})
+    add_shflags("/DEBUG:FULL", "/OPT:REF", "/OPT:ICF", "/INCREMENTAL:NO", {force = true})

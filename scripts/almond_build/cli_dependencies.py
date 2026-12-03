@@ -1,0 +1,131 @@
+"""Inspect or prepare the project's single, explicitly locked Conan graph."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+from . import cli_bzlmod, cli_catalog, cli_dependency_edits, cli_editable, cli_vendor
+from .cli_project import emit
+from .conan_graph import CONAN_CLI, dependency_edges, graph_error, package_records, profiles, python_requires
+from .project_builder import install_dependencies
+from .project_config import Project
+from .project_dependencies import (
+    create_lock, export_integration, option_arguments, profile_rows, project_conan, remote_arguments, sync_vendor,
+    verify_lock,
+)
+from .windows import SetupError
+
+
+def register(commands):
+    dependencies = commands.add_parser("deps", help="Inspect and manage project dependencies")
+    actions = dependencies.add_subparsers(dest="action", required=True)
+    for action, description in {
+        "list": "List declared direct requirements",
+        "graph": "Show the resolved host and build dependency graph",
+        "check": "Check the graph and binary availability",
+        "sync": "Prepare the locked dependencies and builder metadata",
+    }.items():
+        parser = actions.add_parser(action, help=description)
+        resolution_arguments(parser)
+        if action == "sync":
+            parser.add_argument("--build-missing", action="store_true")
+        parser.set_defaults(handler=dependencies_command)
+    lock = actions.add_parser("lock", help="Manage the checked-in Conan lock")
+    lock_actions = lock.add_subparsers(dest="operation", required=True)
+    for verb in ("create", "check"):
+        parser = lock_actions.add_parser(verb)
+        resolution_arguments(parser)
+    lock.set_defaults(handler=lock_command)
+    remote = actions.add_parser("remote", help="Manage remotes in the project Conan cache")
+    remotes = remote.add_subparsers(dest="operation", required=True)
+    remotes.add_parser("list")
+    add = remotes.add_parser("add")
+    add.add_argument("name")
+    add.add_argument("url")
+    login = remotes.add_parser("login")
+    login.add_argument("name")
+    remote.set_defaults(handler=remote_command)
+    cli_dependency_edits.register(actions, lock_actions, resolution_arguments)
+    cli_vendor.register(actions, resolution_arguments)
+    cli_catalog.register(actions)
+    cli_bzlmod.register(actions)
+    cli_editable.register(actions, resolution_arguments)
+    return actions
+
+
+def resolution_arguments(parser):
+    parser.add_argument("--profile", help="Select a declared project profile")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--offline", action="store_true")
+    sources.add_argument("--remote")
+
+
+def dependencies_command(args):
+    project = Project.load(args.workspace)
+    prepared = project.prepare(args.profile)
+    if args.action == "sync":
+        metadata = install_dependencies(project, prepared, offline=args.offline,
+                                        build_missing=args.build_missing, remote=args.remote)
+        emit({"metadata": metadata, **prepared})
+        return 0
+    lock = project.root / "conan.lock"
+    if not lock.is_file():
+        raise SetupError(f"Missing {lock}. Run almond deps lock create.")
+    directory = Path(prepared["profiles"]["directory"])
+    remote = remote_arguments(args.offline, args.remote)
+    conan = project_conan(project)
+    export_integration(project)
+    sync_vendor(project)
+    graph = conan.graph(project.root, [*profiles(directory), *option_arguments(project.root), *remote, "--lockfile", lock],
+                        directory / "dependency-graph.json")
+    if error := graph_error(graph):
+        raise SetupError(f"Conan graph could not be resolved: {error}. Report: {directory / 'dependency-graph.json'}")
+    packages = package_records(graph)
+    edges = dependency_edges(graph)
+    root = next(node for node in graph["graph"]["nodes"].values() if node["recipe"] == "Consumer")
+    consumer = root.get("ref") or "consumer"
+    direct = [edge for edge in edges if edge["from"] == consumer and edge.get("direct")]
+    if args.action == "list":
+        emit({"requirements": direct})
+    elif args.action == "check":
+        missing = [row for row in packages if row["binary"] in {"Missing", "Invalid"}]
+        emit({"available": not missing, "missing": missing, "packages": packages})
+        return int(bool(missing))
+    else:
+        emit({"packages": packages, "edges": edges, "python_requires": python_requires(graph)})
+    return 0
+
+
+def lock_command(args):
+    project = Project.load(args.workspace)
+    if args.operation == "create":
+        emit({"lock": create_lock(project, offline=args.offline, remote_name=args.remote)})
+        return 0
+    lock = project.root / "conan.lock"
+    if not lock.is_file():
+        raise SetupError(f"Missing {lock}. Run almond deps lock create.")
+    rows = [(name, [*arguments, *option_arguments(project.root)]) for name, arguments in profile_rows(project)]
+    if args.profile:
+        project.profile(args.profile)
+        rows = [row for row in rows if row[0] == args.profile]
+    log_dir = project.root / "build/conan/logs/check"
+    export_integration(project)
+    sync_vendor(project)
+    verify_lock(project_conan(project), project.root, lock, rows,
+                remote_arguments(args.offline, args.remote), log_dir)
+    emit({"lock": lock, "profiles": [name for name, _ in rows]})
+    return 0
+
+
+def remote_command(args):
+    project = Project.load(args.workspace)
+    conan = project_conan(project)
+    if args.operation == "login":
+        return subprocess.run([sys.executable, "-B", "-c", CONAN_CLI, "remote", "login", args.name],
+                              cwd=project.root, env=conan.env, check=False).returncode
+    if args.operation == "add":
+        result = conan.run("remote", "add", args.name, args.url)
+    else:
+        result = conan.run("remote", "list", "--format=json")
+    print(result.stdout.strip())
+    return 0

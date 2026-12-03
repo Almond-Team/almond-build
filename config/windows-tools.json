@@ -1,0 +1,94 @@
+{
+  "msvc_toolset": "14.52.37025",
+  "clang_version": "23.1.0",
+  "llvm_windows_archive": {
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.0/clang%2Bllvm-23.1.0-x86_64-pc-windows-msvc.tar.zst",
+    "sha256": "1aebf024b959b3835c3bd936da2fa58cd002c61ccf47fce1714447b900bd9837"
+  },
+  "sdk_version": "10.0.26100.0",
+  "rules_cc_version": "0.2.25",
+  "optional_tools": {
+    "sccache": {
+      "version": "0.20.1",
+      "url": "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-pc-windows-msvc.zip",
+      "sha256": "ca500a01139e9af8d5f5a5e69b6a0dd941ed79ed3399a91cc35bba484fe732fa",
+      "archive_member": "sccache-v0.20.1-x86_64-pc-windows-msvc/sccache.exe",
+      "executable_sha256": "c609e61c08458517b4549272548d1eb915edecab60cf91cef78d0af069be1855"
+    },
+    "ccache": {
+      "version": "4.14.4",
+      "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip",
+      "sha256": "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e",
+      "archive_member": "ccache-4.14.4-windows-x86_64/ccache.exe",
+      "executable_sha256": "1c9404cf061c3955f79941c30c0ca0a5040f20b5e4bab57b4ba995c6b2fe7a6e"
+    },
+    "bencher": {
+      "version": "0.6.17",
+      "url": "https://github.com/bencherdev/bencher/releases/download/v0.6.17/bencher-v0.6.17-windows-x86-64.exe",
+      "sha256": "070bb081d06dc0172c5ea8a6d29b3a92675e6a8201417c7e9d54e03446ab2222"
+    },
+    "slangc": {
+      "version": "2026.23",
+      "url": "https://github.com/shader-slang/slang/releases/download/v2026.23/slang-2026.23-windows-x86_64.zip",
+      "sha256": "9fce5e31cc458a6e5752843c7b32f2f3c523efffdc65fad2031208fc0495c8b2",
+      "archive_member": "bin/slangc.exe",
+      "executable_sha256": "0660d42bb2cf1dc32e39e0de346fe1e2150ebadd5ce3507f331f20b3273a0cc5",
+      "companion_files": {
+        "slang-compiler.dll": "7342e67d8fad0331e0fe2a61c5cfdb5eaa9c6d83a3886abe282c2324482f714d",
+        "slang-glslang.dll": "762460b75b0f9a02fc7fb5df73daba020a0c6079cfdacbfba7d3a61f4e45cd6d"
+      }
+    }
+  },
+  "quality_tools": {
+    "doxygen": {
+      "version": "1.18.0",
+      "url": "https://github.com/doxygen/doxygen/releases/download/Release_1_18_0/doxygen-1.18.0.windows.x64.bin.zip",
+      "sha256": "e84f54cfd49ef06b0b16536056dbec0c496323de28abcce53a4269463de35eaf",
+      "archive_member": "doxygen.exe",
+      "executable_sha256": "20c6f314461c759b19f46d68215b8756dfd70aae575e127dbee4a4b45b6267e2",
+      "companion_files": {
+        "libclang.dll": "04930a9029fcf84fd707d1c890205c878294abd934e8cd180ccebc29c9bc626f"
+      }
+    },
+    "buildifier": {
+      "version": "10.2.0",
+      "url": "https://github.com/bazel-contrib/buildtools/releases/download/v10.2.0/buildifier-windows-amd64.exe",
+      "sha256": "ae9b0632ff4bc56607b9c8512716b7fd63371387136005d25e94ec668f89361d"
+    },
+    "stylua": {
+      "version": "2.6.0",
+      "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v2.6.0/stylua-windows-x86_64.zip",
+      "sha256": "fd13b4014e3b779c244bbc03f2c282e357f15bc526de6a6fa5ecbc447538313c",
+      "archive_member": "stylua.exe",
+      "executable_sha256": "8be0383e979b3c699bf6bfbfc0770038534d071b0479fee188636c4b54cd338b"
+    },
+    "ruff": {
+      "version": "0.17.6",
+      "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-pc-windows-msvc.zip",
+      "sha256": "00c5d5793d308e8575b16b7303527110dd49bd02d46db0a8668b0eefdca14c2e",
+      "archive_member": "ruff.exe",
+      "executable_sha256": "f93cf7147c90453d1c037238526dfa10a92acfe81f8a5a92e1745f60b73a2771"
+    }
+  },
+  "tools": {
+    "conan": {
+      "version": "2.34.0"
+    },
+    "xmake": {
+      "version": "3.1.2",
+      "system_versions": ["3.1.2+HEAD.5d21e9daf"],
+      "url": "https://github.com/xmake-io/xmake/releases/download/v3.1.2/xmake-bundle-v3.1.2.win64.exe",
+      "sha256": "4c4da899972a431e9d340d3d2fe70bf760a5459bc1f859f5e7ef0f01700b84c9"
+    },
+    "bazelisk": {
+      "version": "1.31.0",
+      "url": "https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-windows-amd64.exe",
+      "sha256": "19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398"
+    },
+    "bazel": {
+      "version": "9.2.0",
+      "url": "https://github.com/bazelbuild/bazel/releases/download/9.2.0/bazel-9.2.0-windows-x86_64.exe",
+      "sha256": "5fc2f2805b8c697a54732558576938d06bab63aa0f9b6610cc01d2cae0388705"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "kind": "measurement",
+  "mode": "profile",
+  "warmup_seconds": 0.5,
+  "min_seconds": 0.2,
+  "repetitions": 20
+}

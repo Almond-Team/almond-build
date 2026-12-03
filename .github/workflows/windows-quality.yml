@@ -1,0 +1,89 @@
+name: Windows tests and quality
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-tests:
+    name: ${{ matrix.compiler }} C++${{ matrix.cppstd }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [msvc, clang-cl]
+        cppstd: ['20', '23']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-qualification
+        id: tools
+        with:
+          compiler: ${{ matrix.compiler }}
+          cppstd: ${{ matrix.cppstd }}
+          mode: debug
+          build-tools: 'true'
+      - name: Test Xmake and Bazel with the same Conan graph
+        env:
+          PROFILE: ${{ steps.tools.outputs.profile-dir }}
+          COMPILER: ${{ matrix.compiler }}
+          CPPSTD: ${{ matrix.cppstd }}
+        run: |
+          $options = @()
+          if ($env:COMPILER -eq 'clang-cl') { $options += '--analyze' }
+          if ($env:COMPILER -eq 'msvc' -and $env:CPPSTD -eq '20') { $options += '--prove-regression' }
+          python -B tests/verify_testing.py --work build/q/t --profile-dir "$env:PROFILE" @options
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cpp-tests-${{ matrix.compiler }}-cxx${{ matrix.cppstd }}
+          path: build/q/t/report/
+
+  quality:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-qualification
+        with:
+          compiler: clang-cl
+          cppstd: '20'
+          mode: debug
+      - name: Prepare pinned documentation and lint tools
+        id: prepare
+        run: python -B scripts/quality.py prepare
+      - name: Check C++ and module formatting
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: python -B scripts/quality.py format --work build/q/fmt --offline --probe
+      - name: Check Starlark, Lua, and Python build sources
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: python -B scripts/quality.py lint --work build/q/lint --offline --probe
+      - name: Build Doxygen API documentation and check links
+        id: docs
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: python -B scripts/quality.py docs --work build/q/docs --offline --probe
+      - uses: actions/upload-artifact@v7
+        if: steps.docs.outcome == 'success'
+        with:
+          name: qualification-api
+          path: build/q/docs/api/
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: quality-diagnostics
+          path: |
+            build/q/fmt/*.log
+            build/q/lint/*.log
+            build/q/docs/*.log
+            build/q/docs/api.json

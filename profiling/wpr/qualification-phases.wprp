@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WindowsPerformanceRecorder Version="1.0" Author="Almond">
+  <Profiles>
+    <EventCollector Id="AlmondQualificationCollector" Name="Almond Qualification Phases">
+      <BufferSize Value="64" />
+      <Buffers Value="4" />
+    </EventCollector>
+    <EventProvider Id="AlmondQualificationProvider" Name="D431CC5D-7087-497E-A25C-A8D42881D016" />
+    <Profile Id="AlmondQualificationPhases.Verbose.File" Name="AlmondQualificationPhases"
+             Description="Readiness and computation markers from the test workload"
+             LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <EventCollectorId Value="AlmondQualificationCollector">
+          <EventProviders>
+            <EventProviderId Value="AlmondQualificationProvider" />
+          </EventProviders>
+        </EventCollectorId>
+      </Collectors>
+    </Profile>
+  </Profiles>
+</WindowsPerformanceRecorder>

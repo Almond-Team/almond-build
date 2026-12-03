@@ -1,0 +1,51 @@
+set_project("almond-qual-native")
+set_xmakever("3.1.2")
+add_rules("mode.debug", "mode.release", "mode.releasedbg")
+
+option("almond_conan_dir")
+    set_showmenu(true)
+    set_description("Directory prepared by the matching Conan host/build profiles")
+option_end()
+
+local metadata = get_config("almond_conan_dir")
+if metadata and os.isfile(path.join(metadata, "almond-conan.lua")) then
+    includes(path.join(metadata, "almond-conan.lua"))
+else
+    rule("almond.conan")
+        on_load(function (target)
+            raise("Missing Conan metadata for " .. target:arch() .. "/" .. target:mode()
+                  .. ". Run conan install with the corresponding host/build profiles and configure --almond_conan_dir.")
+        end)
+    rule_end()
+end
+
+target("almond_qual_core")
+    set_kind("static")
+    add_rules("almond.conan")
+    set_values("almond.conan.components", "almond-qual-private::implementation")
+    add_files("src/core.cpp")
+    add_includedirs("core/include", {public = true})
+    add_headerfiles("core/include/(almond/*.hpp)", {prefixdir = "core"})
+    add_installfiles("modules/*.cppm", {prefixdir = "modules"})
+
+target("almond_qual_extra")
+    set_kind("static")
+    add_rules("almond.conan")
+    add_files("src/extra.cpp")
+    add_includedirs("extra/include", {public = true})
+    add_headerfiles("extra/include/(almond/*.hpp)", {prefixdir = "extra"})
+
+target("almond_qual_importer")
+    set_kind("binary")
+    set_default(false)
+    add_rules("almond.conan", "c++.build.modules")
+    set_policy("build.c++.modules.std", false)
+    set_values("almond.conan.components", "almond-qual-private::implementation")
+    add_deps("almond_qual_core")
+    add_files("modules/*.cppm", "src/importer.cpp")
+
+target("almond_qual_independent")
+    set_kind("binary")
+    set_default(false)
+    add_rules("almond.conan")
+    add_files("src/independent.cpp")

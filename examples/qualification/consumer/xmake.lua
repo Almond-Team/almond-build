@@ -1,0 +1,27 @@
+set_project("almond-qual-consumer")
+set_xmakever("3.1.2")
+add_rules("mode.debug", "mode.release", "mode.releasedbg")
+
+option("almond_conan_dir")
+    set_showmenu(true)
+    set_description("Directory prepared by the matching Conan host/build profiles")
+option_end()
+
+local metadata = get_config("almond_conan_dir")
+if metadata and os.isfile(path.join(metadata, "almond-conan.lua")) then
+    includes(path.join(metadata, "almond-conan.lua"))
+else
+    rule("almond.conan")
+        on_load(function (target)
+            raise("Missing Conan metadata for " .. target:arch() .. "/" .. target:mode()
+                  .. ". Run conan install with the corresponding host/build profiles and configure --almond_conan_dir.")
+        end)
+    rule_end()
+end
+
+target("almond_qual_consumer")
+    set_kind("binary")
+    add_rules("almond.conan", "c++.build.modules")
+    set_policy("build.c++.modules.std", false)
+    set_values("almond.conan.components", "almond-qual-native::core")
+    add_files("main.cpp")

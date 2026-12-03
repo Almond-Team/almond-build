@@ -1,0 +1,15 @@
+set_project("almond-qual-compiler-tools")
+set_xmakever("3.1.2")
+set_languages("cxx20")
+add_rules("mode.debug", "mode.release")
+includes("../../../xmake/rules/compile_trace.lua")
+
+target("compile_probe")
+add_rules("almond.compile_trace")
+set_kind("binary")
+add_files("compile_probe.cpp")
+
+target("independent")
+add_rules("almond.compile_trace")
+set_kind("binary")
+add_files("independent.cpp")

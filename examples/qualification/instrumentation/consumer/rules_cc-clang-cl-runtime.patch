@@ -1,0 +1,13 @@
+diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchain/windows_cc_configure.bzl
+--- a/cc/private/toolchain/windows_cc_configure.bzl
++++ b/cc/private/toolchain/windows_cc_configure.bzl
+@@ -893,6 +893,9 @@
+     clang_include_path = (clang_dir + "\\include").replace("\\", "\\\\")
+     clang_lib_path = (clang_dir + "\\lib\\windows").replace("\\", "\\\\")
+ 
+     clang_cl_include_directories = msvc_vars["%{msvc_cxx_builtin_include_directories_" + target_arch + "}"] + (",\n        \"%s\"" % clang_include_path)
++    # Clang records the built-in sanitizer ignorelist as an input in its depfile.
++    clang_share_path = (clang_dir + "\\share").replace("\\", "\\\\")
++    clang_cl_include_directories += ",\n        \"%s\"" % clang_share_path
+     write_builtin_include_directory_paths(repository_ctx, "clang-cl", [clang_cl_include_directories], file_suffix = "_clangcl")
+     clang_cl_vars = {

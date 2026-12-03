@@ -1,0 +1,6 @@
+rule("almond.test")
+add_deps("almond.conan")
+on_load(function(target)
+    assert(target:is_binary(), "almond.test requires a binary target")
+    target:add("tests", "gtest")
+end)

@@ -1,0 +1,33 @@
+import json
+from pathlib import Path
+
+from conan import ConanFile
+
+
+class AlmondProject(ConanFile):
+    name = "@PROJECT_NAME@"
+    version = "0.1.0"
+    package_type = "@PACKAGE_TYPE@"
+    settings = "os", "arch", "compiler", "build_type"
+    python_requires = "@INTEGRATION_REFERENCE@"
+    exports = "almond-requires.json"
+    exports_sources = "src/*", "include/*", "xmake.lua", "almond-components.lua", "BUILD.bazel", "MODULE.bazel", "rules_cc-*.patch"
+
+    def declared(self):
+        return json.loads((Path(self.recipe_folder) / "almond-requires.json").read_text(encoding="utf-8"))
+
+    def requirements(self):
+        for requirement in self.declared()["host"]:
+            self.requires(requirement["reference"])
+
+    def build_requirements(self):
+        for requirement in self.declared()["build"]:
+            self.tool_requires(requirement["reference"])
+
+    def layout(self):
+@RECIPE_LAYOUT@
+
+    def generate(self):
+        integration = self.python_requires["almond-build"].module
+@RECIPE_GENERATE@
+@RECIPE_BUILD@

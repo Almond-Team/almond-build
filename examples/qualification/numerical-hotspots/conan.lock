@@ -1,0 +1,11 @@
+{
+    "version": "0.5",
+    "requires": [
+        "sleef/3.9.0#ec959dbbec0f86e44daa4a8e385cf79e%1766052574.907"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [],
+    "config_requires": []
+}

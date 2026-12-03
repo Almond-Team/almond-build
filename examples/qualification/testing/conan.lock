@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "gtest/1.17.0#43201cc96e5d35332662ce8890cceb27%1786446850.202",
+        "eigen/5.0.1#5f0f72e012979ebc4dfc038c701b81ea%1782832367.568"
+    ],
+    "build_requires": [
+        "cmake/4.5.1#60efa24751433668330c83a45b149047%1795694694.031"
+    ],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1795998250.3644166"
+    ],
+    "config_requires": []
+}

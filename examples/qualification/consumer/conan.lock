@@ -1,0 +1,12 @@
+{
+    "version": "0.5",
+    "requires": [
+        "almond-qual-private/0.1#528405c85c741ae91fd05a3ac4d5b72d%1795998250.7998736",
+        "almond-qual-native/0.1#3c35828853e837b2c0657f6ad619123e%1795998251.3354719"
+    ],
+    "build_requires": [],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1795998250.3644166"
+    ],
+    "config_requires": []
+}

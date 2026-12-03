@@ -1,0 +1,11 @@
+{
+    "version": "0.5",
+    "requires": [
+        "tracy/0.14.1#80705b9ca98aa9778c7b3b63c668c311%1792407552.405"
+    ],
+    "build_requires": [],
+    "python_requires": [
+        "almond-build/0.1.0#3754b58e39fba68c5f86be7eff381248%1796087510.3032732"
+    ],
+    "config_requires": []
+}

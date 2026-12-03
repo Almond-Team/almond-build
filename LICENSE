@@ -1,0 +1,60 @@
+Almond Build Noncommercial License 1.0
+Copyright (c) 2026 Хитров Владислав Витальевич (Almond)
+Original project: https://github.com/Almond-Team/almond-build
+
+1. Scope
+
+   This license applies to the Almond Build software and documentation
+   made available under it (the Software). The licensor is Хитров Владислав
+   Витальевич, who publishes the Software under the Almond brand.
+   Third-party material retains its applicable license and notices.
+   See NOTICE for the upstream material identified in this repository.
+
+2. Noncommercial permission
+
+   Subject to these terms, the licensor grants you a worldwide,
+   non-exclusive, royalty-free license to use, copy, modify, and
+   redistribute the Software and modified versions, in source or
+   compiled form, solely for noncommercial purposes.
+
+   A purpose is noncommercial only if the activity is not intended for
+   or directed toward commercial advantage or monetary compensation.
+   Use to support commercial business operations or paid services, or
+   to develop, test, or deliver a commercial product, requires the
+   licensor's prior written permission. This applies to the Software
+   and modified versions, even if they are available at no charge.
+
+3. Attribution and changes
+
+   When you redistribute the Software or a modified version containing
+   all or part of it, give each recipient a readable copy of this
+   license and NOTICE. Preserve the copyright notice, the attribution
+   to Хитров Владислав Витальевич (Almond), the original project URL
+   https://github.com/Almond-Team/almond-build, and any applicable
+   third-party license and attribution notices.
+
+   If you distribute a modified version, identify it as modified in
+   the distributed files or accompanying documentation. You may add
+   attribution for your changes while preserving the original notices.
+
+4. Rights and branding
+
+   The licensor retains ownership of the original Software and all
+   rights not expressly granted here. You may use the Almond name to give
+   the required attribution and identify the origin of the Software.
+   This license grants no other rights to the Almond brand, logos, or
+   marks and grants no right to imply authorship of the original
+   Software, affiliation with Almond, or endorsement by Almond.
+
+   This license covers the Software. Building another work with the
+   Software does not by itself apply this license to that work.
+
+5. Termination and warranty
+
+   The permissions under this license terminate if you fail to comply
+   with its terms. Nothing in this license limits rights you have under
+   applicable law independently of this license.
+
+   To the extent permitted by law, the Software is provided as is,
+   without express or implied warranties. The licensor is not liable
+   for damages arising from the Software or its use.

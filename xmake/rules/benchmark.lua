@@ -1,0 +1,5 @@
+rule("almond.benchmark")
+add_deps("almond.conan")
+on_load(function(target)
+    assert(target:is_binary(), "almond.benchmark requires a binary target")
+end)
