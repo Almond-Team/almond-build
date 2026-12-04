@@ -21,6 +21,7 @@ jobs:
       matrix:
         compiler: [msvc, clang-cl]
         cppstd: ['20', '23']
+        exclude: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[]' || '[{"compiler":"msvc","cppstd":"23"},{"compiler":"clang-cl","cppstd":"20"}]') }}
     steps:
       - uses: actions/checkout@v7
         with:

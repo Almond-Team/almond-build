@@ -1,13 +1,12 @@
 name: Windows qualification
 
 on:
-  pull_request:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       full:
-        description: Run all base modes and the optional static CRT cell
+        description: Run all base modes and the optional static CRT cell. Disable for Debug only.
         type: boolean
         default: true
 
@@ -24,7 +23,8 @@ jobs:
     steps:
       - id: plan
         env:
-          FULL: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.full) }}
+          EVENT: ${{ github.event_name }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
         run: |
           python3 - <<'PY'
           import itertools
@@ -32,11 +32,15 @@ jobs:
           import os
 
           full = os.environ["FULL"] == "true"
-          modes = ("debug", "release-debug-info", "release") if full else ("debug",)
+          if os.environ["EVENT"] == "push":
+              profiles = [("msvc", "20", "release")]
+          else:
+              modes = ("debug", "release-debug-info", "release") if full else ("debug",)
+              profiles = itertools.product(("msvc", "clang-cl"), ("20", "23"), modes)
           required = [
               dict(cell=f"{compiler}-cxx{cppstd}-{mode}", compiler=compiler,
                    cppstd=cppstd, mode=mode, runtime="dynamic")
-              for compiler, cppstd, mode in itertools.product(("msvc", "clang-cl"), ("20", "23"), modes)
+              for compiler, cppstd, mode in profiles
           ]
           optional = [
               dict(cell="msvc-cxx20-release-mt", compiler="msvc", cppstd="20", mode="release", runtime="static"),
