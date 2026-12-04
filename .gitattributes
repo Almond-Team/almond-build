@@ -2,3 +2,16 @@ conan/almond-build/** text eol=lf
 examples/qualification/graph/minimal/** text eol=lf
 examples/qualification/native/** text eol=lf
 examples/qualification/private/** text eol=lf
+
+# Preserve the LF endings expected by Buildifier and StyLua.
+.bazelrc text eol=lf
+.bazelversion text eol=lf
+BUILD text eol=lf
+WORKSPACE text eol=lf
+WORKSPACE.bzlmod text eol=lf
+*.bazel text eol=lf
+*.bazel.in text eol=lf
+*.bazel.lock text eol=lf
+*.bzl text eol=lf
+*.bzl.in text eol=lf
+*.lua text eol=lf
