@@ -1,0 +1,73 @@
+-- Generated integration rule for the managed Xmake targets.
+rule("almond.managed")
+    on_load(function (target)
+        import("core.base.json")
+        import("core.project.config")
+        local directory = config.get("almond_conan_dir")
+        local prepared = assert(json.loadfile(path.join(directory, "almond-managed.json")),
+                                "Missing managed configuration. Prepare the selected Conan profile.")
+        local workspace = os.projectdir()
+        os.iorunv(prepared.python, {
+            "-B", path.join(workspace, ".almond/managed_guard.py"), "--root", workspace,
+            "--prepared", path.join(directory, "almond-managed.json"), "--backend", "xmake",
+        })
+        for name, value in pairs(prepared.configuration.options) do
+            local actual = config.get(name)
+            if actual ~= nil and actual ~= "profile" then
+                if type(value) == "boolean" and type(actual) == "string" then
+                    if actual == "y" or actual == "true" then
+                        actual = true
+                    elseif actual == "n" or actual == "false" then
+                        actual = false
+                    end
+                end
+                assert(actual == value, "Conan/Xmake option mismatch for " .. name ..
+                       ": expected " .. tostring(value) .. ", got " .. tostring(actual))
+            end
+        end
+        local deps = assert(json.loadfile(path.join(directory, "almond-deps.json")))
+        for _, name in ipairs(table.wrap(target:values("almond.managed.public_components"))) do
+            local component = assert(deps.components[name], "Missing Conan component " .. name)
+            target:add("includedirs", component.includedirs, {public = true})
+            target:add("defines", component.defines, {public = true})
+            target:add("links", component.archives, {public = true})
+            target:add("syslinks", component.system_libs, {public = true})
+            target:add("cflags", component.cflags, {public = true, force = true})
+            target:add("cxxflags", component.cxxflags, {public = true, force = true})
+        end
+        target:data_set("almond.managed.toolchain", prepared.toolchain)
+    end)
+    after_config(function (target)
+        local extensions = target:values("almond.managed.extensions")
+        if not extensions then
+            return
+        end
+        local hint = "Xmake extension " .. table.concat(table.wrap(extensions), ", ") ..
+                     " conflicts with target " .. target:name() .. ": "
+        local expected = target:values("almond.managed.kind")
+        assert(target:kind() == expected, hint .. "kind must be " .. expected)
+        local toolchain = target:data("almond.managed.toolchain")
+        local found = false
+        for _, language in ipairs(table.wrap(target:get("languages"))) do
+            if language:startswith("c++") or language:startswith("cxx") then
+                assert(language:gsub("xx", "++") == toolchain.language, hint .. "standard must be " .. toolchain.language)
+                found = true
+            end
+        end
+        if not found then
+            assert(toolchain.instrumentation and toolchain.toolchain == "clang-cl" and toolchain.language == "c++23",
+                   hint .. "missing " .. toolchain.language .. " standard")
+        end
+        local dependencies = table.wrap(target:get("deps", {interface = true}))
+        for _, dependency in ipairs(table.wrap(target:values("almond.managed.public_deps"))) do
+            assert(table.contains(dependencies, dependency), hint .. "missing public dependency " .. dependency)
+        end
+        local definitions = table.wrap(target:get("defines", {interface = true}))
+        for _, definition in ipairs(table.wrap(target:values("almond.managed.public_defines"))) do
+            assert(table.contains(definitions, definition), hint .. "missing public definition " .. definition)
+            local macro = definition:match("^[^=]+")
+            for _, value in ipairs(table.wrap(target:get("defines", {public = true}))) do
+                assert(value:match("^[^=]+") ~= macro or value == definition, hint .. "public definition " .. macro)
+            end
+        end
+    end)

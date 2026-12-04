@@ -3,6 +3,8 @@
 import re
 import sys
 
+import tomlkit
+
 from .cli_project import emit
 from .lock_candidates import apply_candidate, create_candidate, managed_declarations
 from .project_config import Project
@@ -21,8 +23,7 @@ def register(actions, lock_actions, resolution_arguments):
         parser.set_defaults(handler=edit_command)
         if action == "add":
             parser.add_argument("reference")
-            parser.add_argument("--component")
-            parser.add_argument("--target")
+            binding_arguments(parser)
         else:
             parser.add_argument("name", nargs="?" if action == "update" else None)
             if action == "update":
@@ -47,16 +48,26 @@ def name_of(reference):
     return reference.split("/", 1)[0]
 
 
-def add_requirement(declarations, context, reference, component=None, target=None):
+def binding_arguments(parser):
+    parser.add_argument("--component")
+    parser.add_argument("--target")
+    parser.add_argument("--visibility", choices=("public", "private"))
+
+
+def add_requirement(declarations, context, reference, component=None, target=None, *, managed=False, visibility=None):
     name = name_of(reference)
-    if context == "build" and (component or target):
+    if context == "build" and (component or target or visibility):
         raise SetupError("Component and target bindings require a host dependency.")
+    if component and component != name and "::" not in component:
+        component = f"{name}::{component}"
+    if component and component != name and not component.startswith(f"{name}::"):
+        raise SetupError(f"Component {component!r} must belong to {name}.")
+    if managed:
+        return add_manifest_requirement(declarations, context, name, reference, component, target, visibility)
+    if visibility:
+        raise SetupError("--visibility requires a managed almond.toml.")
     row = {"reference": reference}
     if context == "host":
-        if component and component != name and "::" not in component:
-            component = f"{name}::{component}"
-        if component and component != name and not component.startswith(f"{name}::"):
-            raise SetupError(f"Component {component!r} must belong to {name}.")
         row["component"] = component or name
         if target:
             row["target"] = target
@@ -77,6 +88,42 @@ def add_requirement(declarations, context, reference, component=None, target=Non
     return True
 
 
+def add_manifest_requirement(declarations, context, name, reference, component, target, visibility):
+    if not target and (component or visibility):
+        raise SetupError("Select --target for a component or visibility binding.")
+    if context not in declarations:
+        declarations[context] = (tomlkit.array() if isinstance(declarations, tomlkit.items.InlineTable)
+                                 else tomlkit.aot())
+    rows = declarations[context]
+    existing = next((row for row in rows if name_of(row["reference"]) == name), None)
+    if existing is None:
+        rows.append({"reference": reference})
+        existing = rows[-1]
+        if not target:
+            return True
+    elif existing["reference"] != reference:
+        raise SetupError(f"{name} already has a managed requirement. Use almond deps update {name} --to.")
+    if not target:
+        return False
+    component = component.split("::")[-1] if component and component != name else None
+    if "bindings" not in existing:
+        existing["bindings"] = tomlkit.array()
+    bindings = existing["bindings"]
+    for binding in bindings:
+        if binding["target"] == target and binding.get("component") == component:
+            if visibility and visibility != binding.get("visibility", "private"):
+                binding["visibility"] = visibility
+                return True
+            return False
+    binding = {"target": target}
+    if component:
+        binding["component"] = component
+    if visibility:
+        binding["visibility"] = visibility
+    bindings.append(binding)
+    return True
+
+
 def edit_command(args):
     project = Project.load(args.workspace)
     remote = remote_arguments(args.offline, args.remote)
@@ -86,13 +133,14 @@ def edit_command(args):
         plan = create_candidate(project, remote, update=args.name or "*", clean=True)
         return present(project, plan, args.preview, confirm=True)
 
-    declarations = managed_declarations(project)
+    declarations, manifest_edit = managed_declarations(project)
     if args.action == "add":
-        if not add_requirement(declarations, args.context, args.reference, args.component, args.target):
+        if not add_requirement(declarations, args.context, args.reference, args.component, args.target,
+                               managed=bool(manifest_edit), visibility=args.visibility):
             emit({"status": "unchanged"})
             return 0
     else:
-        rows = declarations[args.context]
+        rows = declarations.get(args.context, [])
         found = [row for row in rows if name_of(row["reference"]) == args.name]
         if len(found) != 1:
             raise SetupError(f"No managed {args.context} requirement named {args.name!r}.")
@@ -103,14 +151,18 @@ def edit_command(args):
             if name_of(args.to) != args.name:
                 raise SetupError("--to must specify the same package name.")
             row["reference"] = args.to
-    plan = create_candidate(project, remote, declarations=declarations, clean=args.action != "add")
+    plan = create_candidate(project, remote, declarations=declarations, manifest_edit=manifest_edit,
+                            clean=args.action != "add")
     return present(project, plan, args.preview, confirm=args.action == "update")
 
 
 def options_command(args):
     project = Project.load(args.workspace)
-    declarations = managed_declarations(project)
-    options = declarations.setdefault("options", {})
+    declarations, manifest_edit = managed_declarations(project)
+    if "options" not in declarations:
+        declarations["options"] = (tomlkit.inline_table() if isinstance(declarations, tomlkit.items.InlineTable)
+                                   else tomlkit.table()) if manifest_edit else {}
+    options = declarations["options"]
     if args.operation == "show":
         emit(options)
         return 0
@@ -118,7 +170,8 @@ def options_command(args):
     if not equals or ":" not in key or not value:
         raise SetupError("Expected an option assignment such as library/*:shared=True.")
     options[key] = value
-    plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations)
+    plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+                            manifest_edit=manifest_edit)
     return present(project, plan, args.preview, confirm=True)
 
 

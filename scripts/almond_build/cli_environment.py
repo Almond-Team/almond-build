@@ -23,6 +23,7 @@ def register(commands):
     }.items():
         parser = actions.add_parser(action, help=description)
         parser.add_argument("--backend", choices=("xmake", "bazel"))
+        parser.add_argument("--profile")
         parser.add_argument("--manifest", type=Path)
         parser.add_argument("--cache-dir", type=Path)
         parser.add_argument("--tool", action="append", default=[], metavar="NAME=PATH")
@@ -37,6 +38,8 @@ def environment_command(args):
     manifest = read_manifest(manifest_path)
     root = workspace_root(args.workspace, required=False)
     project = Project.load(root) if root is not None else None
+    if project and project.manifest:
+        project = project.for_backend(args.backend)
     workspace = root or args.workspace or Path.cwd()
     cache = (args.cache_dir or workspace / "build/tools").resolve()
     backend = args.backend or (project.backend if project else "xmake")
@@ -48,6 +51,8 @@ def environment_command(args):
         overrides["conan"] = local_conan
 
     report = {} if args.action == "tools" else discover_profile_environment(args, manifest)
+    if project is not None:
+        report["profile"], _ = project.profile(args.profile)
     if args.action == "setup":
         tools = prepare_tools(entries, cache, overrides, offline=args.offline)
     else:

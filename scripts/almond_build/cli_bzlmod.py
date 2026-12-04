@@ -7,7 +7,7 @@ from dataclasses import replace
 from .cli_dependency_edits import present
 from .cli_project import emit
 from .conan_graph import read_json, write_json
-from .lock_candidates import TRACKED_INPUTS, apply_candidate, build_directory, ignored_project_files, state
+from .lock_candidates import apply_candidate, build_directory, ignored_project_files, review_inputs, state
 from .project_builder import bzlmod_run
 from .project_config import Project
 from .windows import SetupError
@@ -27,8 +27,9 @@ def register(actions):
 
 def bzlmod_command(args):
     project = Project.load(args.workspace)
-    if project.backend != "bazel":
+    if "bazel" not in project.backends:
         raise SetupError("Bzlmod commands require a Bazel project.")
+    project = project.for_backend("bazel")
     if args.operation == "apply":
         apply_candidate(project, args.identifier)
         emit({"id": args.identifier, "status": "applied"})
@@ -43,9 +44,10 @@ def bzlmod_command(args):
     identifier = uuid.uuid4().hex
     directory = build_directory(project) / identifier
     stage = directory / "workspace"
-    baseline = state(project.root, TRACKED_INPUTS)
+    baseline = state(project.root, review_inputs(project))
     shutil.copytree(project.root, stage, ignore=ignored_project_files(project.root))
-    bzlmod_run(replace(project, root=stage), mode="update", offline=args.offline)
+    bzlmod_run(replace(project, root=stage), mode="update", offline=args.offline,
+               tool_cache=project.root / "build/tools")
     updated = stage / lock.name
     before = read_json(lock).get("registryFileHashes", {}) if lock.is_file() else {}
     after = read_json(updated).get("registryFileHashes", {})

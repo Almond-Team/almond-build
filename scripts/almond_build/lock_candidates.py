@@ -6,12 +6,15 @@ import os
 import re
 import shutil
 import uuid
-from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from .configuration import write_text
+import tomlkit
+
+from .configuration import workspace_write_lock, write_text
 from .conan_graph import package_records, python_requires, read_json, run_logged, write_json
+from .managed_generate import generate
+from .managed_guard import INVENTORY, inventory
 from .project_builder import bzlmod_run
 from .project_dependencies import export_integration, merge_locks, option_arguments, profile_rows, project_conan, verify_lock
 from .project_templates import bazel_components, xmake_components
@@ -26,10 +29,24 @@ TRACKED_INPUTS = ("almond.toml", "conanfile.py", "conanfile.txt", DECLARATIONS, 
 
 
 def managed_declarations(project):
+    if project.manifest:
+        original = (project.root / "almond.toml").read_bytes()
+        document = tomlkit.parse(original)
+        declarations = document.setdefault("dependencies", tomlkit.table())
+        return declarations, (document, hashlib.sha256(original).hexdigest())
     if not project.managed_requirements:
         raise SetupError("This recipe owns its declarations. Adopt a recipe that reads "
                          "almond-requires.json with --manage-requirements to modify them.")
-    return read_json(project.root / DECLARATIONS)
+    return read_json(project.root / DECLARATIONS), None
+
+
+def review_inputs(project):
+    if not project.manifest:
+        return TRACKED_INPUTS
+    owned = inventory(project.root)
+    if owned is None:
+        raise SetupError("Missing managed project inventory. Run almond project generate.")
+    return tuple(dict.fromkeys((*TRACKED_INPUTS, INVENTORY, *owned["outputs"])))
 
 
 def state(root, paths):
@@ -74,7 +91,7 @@ def build_directory(project):
     return project.root / "build/conan/review"
 
 
-def create_candidate(project, remote, *, declarations=None, update=None, clean=False,
+def create_candidate(project, remote, *, declarations=None, manifest_edit=None, update=None, clean=False,
                      local_files=None, expected_inputs=(), imports=None, git_change=None):
     home = build_directory(project)
     identifier = uuid.uuid4().hex
@@ -84,8 +101,10 @@ def create_candidate(project, remote, *, declarations=None, update=None, clean=F
     lock = project.root / "conan.lock"
     if not lock.is_file():
         raise SetupError(f"Missing {lock}. Run almond deps lock create.")
-    inputs = tuple(dict.fromkeys((*TRACKED_INPUTS, *expected_inputs)))
+    inputs = tuple(dict.fromkeys((*review_inputs(project), *expected_inputs)))
     before_state = state(project.root, inputs)
+    if manifest_edit is not None and before_state["almond.toml"] != manifest_edit[1]:
+        raise SetupError("The manifest changed while editing dependencies. Start the operation again.")
     trees = {path: manifest_digest(project.root / path) for path in expected_inputs}
     export_integration(project)
     conan = project_conan(project)
@@ -93,7 +112,10 @@ def create_candidate(project, remote, *, declarations=None, update=None, clean=F
     before_rows = [(name, [*arguments, *option_arguments(project.root)]) for name, arguments in rows]
     original = verify_lock(conan, project.root, lock, before_rows, remote, directory / "before")
     shutil.copytree(project.root, recipe, ignore=ignored_project_files(project.root))
-    if declarations is not None:
+    if manifest_edit is not None:
+        write_text(recipe / "almond.toml", manifest_edit[0].as_string())
+        generate(recipe)
+    elif declarations is not None:
         write_json(recipe / DECLARATIONS, declarations)
     if local_files:
         for path, contents in local_files.items():
@@ -126,7 +148,12 @@ def create_candidate(project, remote, *, declarations=None, update=None, clean=F
     if state(project.root, inputs) != before_state:
         raise SetupError("The project changed while resolving the candidate. Start the operation again.")
     changes = dict(local_files or {})
-    if declarations is not None:
+    if manifest_edit is not None:
+        generated = inventory(recipe)
+        for name in ("almond.toml", *generated["outputs"], INVENTORY):
+            if state(recipe, (name,))[name] != before_state.get(name):
+                changes[name] = (recipe / name).read_text(encoding="utf-8")
+    elif declarations is not None:
         changes[DECLARATIONS] = (recipe / DECLARATIONS).read_text(encoding="utf-8")
         if project.backend == "xmake" and (project.root / "almond-components.lua").is_file():
             changes["almond-components.lua"] = xmake_components(project, declarations)
@@ -186,32 +213,12 @@ def make_locks(conan, recipe, lock, output, rows, remote, directory, *, update=N
     merge_locks(conan, files, output, stage / "merge.log")
 
 
-@contextmanager
-def workspace_write_lock(directory):
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "write.lock").open("a+b") as lock:
-        lock.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            try:
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as error:
-                raise SetupError("Another process is applying a dependency change.") from error
-        else:
-            import fcntl
-            try:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as error:
-                raise SetupError("Another process is applying a dependency change.") from error
-        yield
-
-
 def apply_candidate(project, identifier):
     if not CANDIDATE_ID.fullmatch(identifier):
         raise SetupError("Expected a candidate ID from a dependency update report.")
     directory = build_directory(project)
     record = read_json(directory / identifier / "plan.json")
-    with workspace_write_lock(directory):
+    with workspace_write_lock(directory, "Another process is applying a dependency change."):
         journal = directory / "recovery.json"
         if journal.is_file():
             stored = read_json(journal)

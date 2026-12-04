@@ -8,8 +8,9 @@ from pathlib import Path
 from .cli_project import emit
 from .compile_database import bazel_compile_database
 from .conan_graph import run_logged
-from .project_builder import bazel_invocation, bazel_run, dependency_metadata, install_dependencies, xmake_run
-from .project_config import Project
+from .managed_guard import SELECTION
+from .project_builder import bazel_invocation, bazel_run, dependency_metadata, install_dependencies, native_target, xmake_run
+from .project_config import BACKENDS, Project
 from .resources import resource_root
 from .spirv import add_shader_arguments, compile_spirv, shader_tools
 from .tools import read_manifest, resolve_tool
@@ -22,6 +23,7 @@ def register(commands):
     for action in ("project", "database", "trace", "shaders"):
         command = actions.add_parser(action)
         command.add_argument("--profile")
+        command.add_argument("--backend", choices=BACKENDS)
         command.add_argument("--offline", action="store_true")
         if action != "project":
             command.add_argument("--target")
@@ -34,12 +36,13 @@ def register(commands):
     cache = actions.add_parser("cache")
     cache.add_argument("operation", choices=("status",))
     cache.add_argument("--profile")
+    cache.add_argument("--backend", choices=BACKENDS)
     cache.set_defaults(offline=False)
     parser.set_defaults(handler=compile_command)
 
 
 def compile_command(args):
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, args.backend)
     prepared = project.prepare(args.profile)
     if args.action == "cache":
         return cache_status(project)
@@ -47,9 +50,14 @@ def compile_command(args):
         raise SetupError("Select a native shader target with --target or source files with --source.")
     if args.action == "shaders" and not args.target:
         return project_shaders(project, args)
+    if getattr(args, "target", None):
+        args.target = native_target(project, prepared, args.target)
     if args.action == "trace":
         return compile_trace(project, prepared, args)
-    metadata = dependency_metadata(project, prepared)
+    metadata = (install_dependencies(project, prepared, offline=args.offline)
+                if project.manifest else dependency_metadata(project, prepared))
+    if project.manifest and project.backend == "xmake":
+        xmake_run(project, metadata, "f")
     if args.action == "database":
         emit({"database": compilation_database(project, prepared, metadata, args.target, offline=args.offline)})
         return 0
@@ -74,10 +82,13 @@ def compilation_database(project, prepared, metadata, target=None, *, offline=Fa
     if project.backend == "xmake":
         xmake_run(project, metadata, "project", ("-k", "compile_commands", directory))
         return directory / "compile_commands.json"
-    target = target or f"//:{project.name}"
+    target = target or native_target(project, prepared) or f"//:{project.name}"
     bazel_run(project, prepared, metadata, "build", ("--materialize_param_files", target), offline=offline)
     command, flags, env = bazel_invocation(project, prepared, offline=offline)
-    env["ALMOND_BAZEL_PACKAGES"] = str(metadata / "almond-bazel-packages.json")
+    if project.manifest:
+        env["ALMOND_MANAGED_SELECTION"] = str(metadata / SELECTION)
+    else:
+        env["ALMOND_BAZEL_PACKAGES"] = str(metadata / "almond-bazel-packages.json")
     database, _ = bazel_compile_database(command, [*flags, "--lockfile_mode=error"], project.root, target, directory, env)
     return database
 

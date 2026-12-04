@@ -8,7 +8,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .cli_dependency_edits import add_requirement, name_of, present
+from .cli_dependency_edits import add_requirement, binding_arguments, name_of, present
 from .cli_project import emit
 from .conan_graph import read_json, run_logged, write_json
 from .lock_candidates import create_candidate, managed_declarations
@@ -32,6 +32,7 @@ def register(actions, resolution_arguments):
     add.add_argument("url")
     add.add_argument("--conan-ref", required=True)
     add.add_argument("--path", type=Path)
+    binding_arguments(add)
     resolution_arguments(add)
     update = methods.add_parser("update")
     update.add_argument("name")
@@ -141,7 +142,7 @@ def editable_add(project, entries, args):
         raise SetupError("Choose a new exact Conan reference without a recipe revision.")
     if Path(git(project.root, "rev-parse", "--show-toplevel").stdout.strip()).resolve() != project.root:
         raise SetupError("Editable submodules require the Git checkout root to match the Almond project root.")
-    declarations = managed_declarations(project)
+    declarations, manifest_edit = managed_declarations(project)
     path = checkout_path(project.root, args.path or Path("vendor") / name)
     relative = path.relative_to(project.root).as_posix()
     if relative in entries.values():
@@ -163,13 +164,18 @@ def editable_add(project, entries, args):
                              project.root / "build/conan/editables/export.log")
     if exported.split("#", 1)[0] != args.conan_ref:
         raise SetupError(f"Submodule {relative} exports {exported}, expected {args.conan_ref}.")
-    direct = [row for row in declarations["host"] if name_of(row["reference"]) == name]
+    direct = [row for row in declarations.get("host", []) if name_of(row["reference"]) == name]
     if not direct:
-        add_requirement(declarations, "host", args.conan_ref)
+        add_requirement(declarations, "host", args.conan_ref, args.component, args.target,
+                        managed=bool(manifest_edit), visibility=args.visibility)
     elif direct[0]["reference"].split("#", 1)[0] != args.conan_ref:
         raise SetupError(f"The project already requires {direct[0]['reference']}.")
+    elif args.component or args.target or args.visibility:
+        add_requirement(declarations, "host", direct[0]["reference"], args.component, args.target,
+                        managed=bool(manifest_edit), visibility=args.visibility)
     entries[args.conan_ref] = relative
     plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+                            manifest_edit=manifest_edit,
                             local_files={MANIFEST: json.dumps(entries, indent=2) + "\n"},
                             expected_inputs=(relative,))
     result = present(project, plan, False, confirm=False)

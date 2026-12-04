@@ -4,14 +4,15 @@ import argparse
 import shutil
 from pathlib import Path
 
-from .project_builder import bazel_run, dependency_metadata, install_dependencies, xmake_run
-from .project_config import Project
+from .project_builder import bazel_run, dependency_metadata, install_dependencies, native_target, xmake_run
+from .project_config import BACKENDS, Project
 from .windows import SetupError
 
 
 def register(commands):
     group = commands.add_parser("build", help="Configure, build and run the selected project")
     group.add_argument("--profile")
+    group.add_argument("--backend", choices=BACKENDS)
     group.add_argument("--offline", action="store_true")
     group.add_argument("--target")
     group.add_argument("--build-missing", action="store_true")
@@ -21,6 +22,7 @@ def register(commands):
     for action in ("project", "configure", "targets", "run", "install", "clean"):
         parser = actions.add_parser(action)
         parser.add_argument("--profile", default=argparse.SUPPRESS)
+        parser.add_argument("--backend", choices=BACKENDS, default=argparse.SUPPRESS)
         parser.add_argument("--offline", action="store_true", default=argparse.SUPPRESS)
         if action in {"project", "run", "configure"}:
             parser.add_argument("--build-missing", action="store_true", default=argparse.SUPPRESS)
@@ -34,8 +36,10 @@ def register(commands):
 
 def build_command(args):
     args.action = args.action or "project"
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, args.backend)
     prepared = project.prepare(args.profile)
+    if args.target or (project.manifest and args.action == "run"):
+        args.target = native_target(project, prepared, args.target)
     if args.action in {"project", "configure", "run", "install", "targets"}:
         metadata = install_dependencies(project, prepared, offline=args.offline, build_missing=args.build_missing)
     else:
@@ -74,7 +78,7 @@ def build_xmake(project, prepared, metadata, args):
 
 
 def build_bazel(project, prepared, metadata, args):
-    target = args.target or f"//:{project.name}"
+    target = args.target or native_target(project, prepared) or f"//:{project.name}"
     if args.action == "clean" and args.target:
         raise SetupError("Bazel clean applies to the selected configuration.")
     if args.action == "install":

@@ -1,0 +1,139 @@
+"""Declare native Bazel targets for a prepared Almond profile."""
+
+load("@almond_config//:selection.bzl", "PREPARED", "SELECTORS")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+def _path(package, value):
+    if not package:
+        return value
+    if not value.startswith(package + "/"):
+        fail("Bazel package %s cannot own %s. Move the declaration or use a native label." % (package, value))
+    return value[len(package) + 1:]
+
+def _glob(package, patterns, exclude = []):
+    if not patterns:
+        return []
+    return native.glob(
+        [_path(package, pattern) for pattern in patterns],
+        exclude = [_path(package, pattern) for pattern in exclude],
+        allow_empty = True,
+    )
+
+def _label(key):
+    target = PREPARED["targets"][key]
+    return "//%s:%s" % (target["bazel_package"], target["name"])
+
+def _bindings(key, visibility):
+    return [SELECTORS[edge["selector"]]
+            for row in PREPARED["dependencies"]["host"]
+            for edge in row["bindings"] if edge["target"] == key and edge["visibility"] == visibility]
+
+def _extension_attachments(package, extensions):
+    owned = {}
+    for key, target in PREPARED["targets"].items():
+        if target["bazel_package"] != package:
+            continue
+        name = target["name"]
+        owned[name] = key
+        if target["kind"] == "shared":
+            for suffix in [".dll", "_import_library", "_import"]:
+                owned[name + suffix] = key
+    features = {}
+    for identifier, declaration in PREPARED["extensions"].items():
+        if identifier not in extensions:
+            continue
+        for key in declaration["targets"]:
+            target = PREPARED["targets"].get(key)
+            if not target or target["bazel_package"] != package:
+                continue
+            sources = declaration["sources"]
+            resources = declaration["resources"]
+            context = struct(extension = identifier, target = key, name = target["name"], package = package,
+                             inputs = declaration["inputs"], sources = sources, resources = resources)
+            label = "//%s:%s" % (package, target["name"])
+            hint = "Bazel extension %s for %s" % (identifier, label)
+            result = extensions[identifier](context)
+            if result != None:
+                fail("%s returned a value. Declare rules for the listed outputs." % hint)
+            for name, owner in owned.items():
+                if native.existing_rule(name):
+                    fail("%s conflicts with managed target %s (%s)" % (hint, owner, name))
+            entry = features.setdefault(key, {"sources": [], "resources": []})
+            entry["sources"].extend(sources)
+            entry["resources"].extend(resources)
+    return features
+
+def almond_targets(package, extensions = {}):
+    features = _extension_attachments(package, extensions)
+    for key, target in PREPARED["targets"].items():
+        if target["bazel_package"] != package:
+            continue
+        name = target["name"]
+        kind = target["kind"]
+        public = [_label(edge) for edge in target["public_deps"]] + _bindings(key, "public")
+        private = [_label(edge) for edge in target["deps"]] + _bindings(key, "private")
+        includes = [_path(package, path) for path in target["public_includes"]]
+        private_includes = ["/I" + path for path in target["private_includes"]]
+        headers = _glob(package, target["headers"])
+        attachments = features.get(key, {})
+        srcs = _glob(package, target["sources"], target["exclude_sources"]) + attachments.get("sources", [])
+        resources = _glob(package, target["resources"]) + attachments.get("resources", [])
+        local_defines = target["private_defines"]
+        linkopts = ["/DEFAULTLIB:" + name for name in target["syslinks"]]
+        copts = target["cflags"] + private_includes
+        cxxopts = target["cxxflags"]
+        visibility = ["//visibility:public"]
+
+        if kind in ["executable", "test"]:
+            rule = cc_test if kind == "test" else cc_binary
+            rule(
+                name = name,
+                srcs = srcs + headers,
+                deps = public + private,
+                data = resources,
+                local_defines = local_defines + target["public_defines"],
+                copts = copts + ["/I" + path for path in target["public_includes"]],
+                cxxopts = cxxopts,
+                linkopts = linkopts,
+                visibility = visibility,
+            )
+        elif kind == "shared":
+            binary = name + ".dll"
+            cc_binary(
+                name = binary,
+                srcs = srcs + headers,
+                deps = public + private,
+                data = resources,
+                local_defines = local_defines + target["public_defines"],
+                copts = copts + ["/I" + path for path in target["public_includes"]],
+                cxxopts = cxxopts,
+                linkopts = linkopts,
+                linkshared = True,
+            )
+            native.filegroup(name = name + "_import_library", srcs = [":" + binary],
+                             output_group = "interface_library")
+            cc_import(name = name + "_import", shared_library = ":" + binary,
+                      interface_library = ":" + name + "_import_library", visibility = visibility)
+            runtime_deps = [_label(edge) + "_import" for edge in target["runtime_deps"]]
+            cc_library(name = name, hdrs = headers, includes = includes, defines = target["public_defines"],
+                       deps = public + [":" + name + "_import"] + runtime_deps, data = resources, visibility = visibility)
+        else:
+            cc_library(
+                name = name,
+                srcs = srcs,
+                hdrs = headers,
+                deps = public,
+                implementation_deps = private,
+                data = resources,
+                includes = includes,
+                defines = target["public_defines"],
+                local_defines = local_defines,
+                copts = copts,
+                cxxopts = cxxopts,
+                linkopts = linkopts,
+                linkstatic = True,
+                visibility = visibility,
+            )

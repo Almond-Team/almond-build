@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .bazel_config import bazel_settings, check_conan_configuration
 from .conan_graph import profiles, run_logged, write_json
+from .managed_guard import SELECTION, verify_prepared
+from .managed_model import resolve_model
 from .project_dependencies import export_integration, option_arguments, project_conan, remote_arguments, sync_vendor
 from .project_templates import bazel_repository
 from .resources import resource_root
@@ -37,7 +39,7 @@ def install_dependencies(project, prepared, *, offline=False, build_missing=Fals
                        *remote_arguments(offline, remote), "--lockfile", lock, *builds,
                        "-of", output, "--format=json", log=profile_dir / "conan-install.log")
     metadata = dependency_metadata(project, prepared)
-    if project.backend == "bazel":
+    if project.backend == "bazel" and not project.manifest:
         packages = {}
         for node in json.loads(result.stdout)["graph"]["nodes"].values():
             if node["recipe"] == "Consumer" or node["context"] != "host" or not node.get("package_folder"):
@@ -47,14 +49,43 @@ def install_dependencies(project, prepared, *, offline=False, build_missing=Fals
             if build_file.is_file():
                 packages[repository] = {"package_folder": node["package_folder"], "build_file": str(build_file)}
         write_json(metadata / "almond-bazel-packages.json", packages)
-    else:
+    if project.backend == "xmake":
         digest = prepared["configuration"]["key"].rsplit("-", 1)[-1]
         config_directory = project.root / "build/xmake" / digest
         config_directory.mkdir(parents=True, exist_ok=True)
-        write_json(metadata / "almond-cli-xmake.json", {
+        environment = {
             "XMAKE_CONFIGDIR": str(config_directory), "XMAKE_GLOBALDIR": str(project.root / "build/xmake-global"),
-        })
+        }
+        if project.manifest:
+            environment["ALMOND_XMAKE_PATH"] = managed_xmake_executable(project, offline=offline)
+        write_json(metadata / "almond-cli-xmake.json", environment)
     return metadata
+
+
+def managed_xmake_executable(project, *, offline):
+    entry = read_manifest(resource_root() / "config/windows-tools.json")["tools"]["xmake"]
+    tool = prepare_tools({"xmake": entry}, project.root / "build/tools", {}, offline=offline)["xmake"]
+    if not tool["path"]:
+        raise SetupError("\n".join(tool["diagnostics"]) + "\nRun almond env setup for the Xmake backend.")
+    return tool["path"]
+
+
+def managed_selection(project, prepared):
+    requested = prepared["configuration"]["managed"]
+    return resolve_model(project.manifest, requested["profile"], project.backend)
+
+
+def native_target(project, prepared, identifier=None):
+    if not project.manifest:
+        return identifier
+    identifier = identifier or project.manifest["package"]["main_target"]
+    target = managed_selection(project, prepared)["targets"].get(identifier)
+    if target is None:
+        # Native labels and names can address targets from handwritten build rules.
+        return identifier
+    if project.backend == "bazel":
+        return f"//{target['bazel_package']}:{target['name']}"
+    return target["name"]
 
 
 def dependency_metadata(project, prepared):
@@ -63,6 +94,10 @@ def dependency_metadata(project, prepared):
     directories = [path.parent for path in output.glob(f"**/{marker}")]
     if len(directories) != 1:
         raise SetupError(f"Expected a single {marker} in {output}. Run almond build configure.")
+    if project.manifest:
+        data = prepared["configuration"]["managed"]
+        expected = {key: data[key] for key in ("profile", "backend", "options")}
+        verify_prepared(project.root, directories[0] / SELECTION, expected)
     return directories[0]
 
 
@@ -87,8 +122,8 @@ def xmake_run(project, metadata, operation, arguments=()):
                       metadata / f"xmake-{operation}.log", cwd=project.root, env=environment)
 
 
-def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_root=None):
-    cache = project.root / "build/tools"
+def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_root=None, tool_cache=None):
+    cache = tool_cache or project.root / "build/tools"
     manifest = read_manifest(resource_root() / "config/windows-tools.json")["tools"]
     entries = {name: manifest[name] for name in ("bazelisk", "bazel")}
     if prepare:
@@ -118,10 +153,13 @@ def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_
 def bazel_run(project, prepared, metadata, operation, arguments=(), *, offline=False,
               lock_mode="error", prepare_tools=False, output_root=None):
     check_conan_configuration(prepared["configuration"], metadata)
-    command, flags, environment = bazel_invocation(project, prepared, offline=offline, prepare=prepare_tools,
+    command, flags, environment = bazel_invocation(project, prepared, offline=offline,
+                                                   prepare=prepare_tools or bool(project.manifest),
                                                    output_root=output_root)
     packages = metadata / "almond-bazel-packages.json"
-    if packages.is_file():
+    if project.manifest:
+        environment["ALMOND_MANAGED_SELECTION"] = str(metadata / SELECTION)
+    elif packages.is_file():
         environment["ALMOND_BAZEL_PACKAGES"] = str(packages)
     if operation in {"clean", "query", "mod"}:
         flags = ["--repo_contents_cache="]
@@ -131,9 +169,9 @@ def bazel_run(project, prepared, metadata, operation, arguments=(), *, offline=F
                       metadata / f"bazel-{operation}.log", cwd=project.root, env=environment)
 
 
-def bzlmod_run(project, *, mode, offline=False):
+def bzlmod_run(project, *, mode, offline=False, tool_cache=None):
     prepared = project.prepare()
-    command, _, env = bazel_invocation(project, prepared, offline=offline, prepare=True)
+    command, _, env = bazel_invocation(project, prepared, offline=offline, prepare=True, tool_cache=tool_cache)
     flags = ["--repository_disable_download"] if offline else []
     return run_logged([*command, "--batch", "mod", "deps", "--repo_contents_cache=", f"--lockfile_mode={mode}", *flags],
                       project.root / "build/conan/logs/bzlmod.log", cwd=project.root, env=env)

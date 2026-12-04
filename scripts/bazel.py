@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from almond_build.bazel_config import bazel_settings, check_conan_configuration
+from almond_build.managed_guard import SELECTION, verify_prepared
 from almond_build.tools import (
     add_tool_arguments, bazel_command, prepare_tools, read_manifest, tool_overrides,
 )
@@ -38,8 +39,14 @@ def main():
             if args.conan_dir:
                 check_conan_configuration(configuration, args.conan_dir)
             flags, environment = bazel_settings(configuration)
-            if args.conan_dir and (packages := args.conan_dir / "almond-bazel-packages.json").is_file():
-                environment["ALMOND_BAZEL_PACKAGES"] = str(packages)
+            if args.conan_dir:
+                if expected := configuration.get("managed"):
+                    selection = args.conan_dir / SELECTION
+                    verify_prepared(args.workspace, selection, {key: expected[key] for key in
+                                                               ("profile", "backend", "options")})
+                    environment["ALMOND_MANAGED_SELECTION"] = str(selection.resolve())
+                elif (packages := args.conan_dir / "almond-bazel-packages.json").is_file():
+                    environment["ALMOND_BAZEL_PACKAGES"] = str(packages)
             if arguments and arguments[0] in {"build", "run", "test", "cquery", "aquery", "info"}:
                 separator = arguments.index("--") if "--" in arguments else len(arguments)
                 arguments = [*arguments[:separator], *flags, *arguments[separator:]]

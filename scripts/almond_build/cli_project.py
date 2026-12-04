@@ -4,14 +4,16 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+from .managed_generate import generate
+from .managed_migration import migrate, rollback
 from .project_builder import ensure_bzlmod_lock
 from .project_config import (
     BACKENDS, COMPILERS, CONFIG_NAME, KINDS, PROFILE_MODES, RUNTIMES, STANDARDS, Profile, Project,
-    add_profile, create_config, enable_managed_requirements, set_default_profile,
+    add_profile, create_config, enable_managed_requirements, set_default_profile, workspace_root,
 )
 from .project_dependencies import create_lock, export_integration
 from .project_features import FEATURES, add_ignores, enable, status
-from .project_templates import choose, scaffold
+from .project_templates import choose, render, scaffold, write_new
 from .windows import SetupError, add_windows_arguments
 
 
@@ -21,6 +23,8 @@ def register(commands):
     init = actions.add_parser("init", help="Create a locked C++ project")
     init.add_argument("path", nargs="?", type=Path)
     init.add_argument("--backend", choices=BACKENDS)
+    init.add_argument("--also-backend", choices=BACKENDS, action="append", default=[])
+    init.add_argument("--managed", action="store_true", help="Generate build definitions from almond.toml")
     init.add_argument("--cppstd", choices=STANDARDS, type=int)
     init.add_argument("--kind", choices=KINDS)
     init.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[])
@@ -34,8 +38,18 @@ def register(commands):
     adopt.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[])
     adopt.add_argument("--manage-requirements", action="store_true",
                        help="Manage a declarations file already consumed by the recipe")
+    adopt.add_argument("--managed", action="store_true", help="Review migration to a generated project")
+    adopt.add_argument("--manifest", type=Path, help="Proposed managed almond.toml")
+    migration = adopt.add_mutually_exclusive_group()
+    migration.add_argument("--apply", metavar="ID", help="Apply a reviewed managed migration")
+    migration.add_argument("--rollback", metavar="ID", help="Restore the previous project files")
     adopt.add_argument("--offline", action="store_true")
     adopt.set_defaults(handler=adopt_command)
+    generated = actions.add_parser("generate", help="Generate build files from a managed almond.toml")
+    mode = generated.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Report discrepancies without writing files")
+    mode.add_argument("--restore-generated", action="store_true", help="Replace edited files owned by the generator")
+    generated.set_defaults(handler=generate_command)
     ignore = actions.add_parser("add-ignore", help="Add missing generated-file ignore rules")
     ignore.add_argument("--check", action="store_true")
     ignore.set_defaults(handler=ignore_command)
@@ -53,6 +67,7 @@ def register(commands):
     show = profiles.add_parser("show", help="Show configuration and optionally generate profiles")
     show.add_argument("name", nargs="?")
     show.add_argument("--prepare", action="store_true")
+    show.add_argument("--backend", choices=BACKENDS)
     add_windows_arguments(show)
     add = profiles.add_parser("add", help="Declare a named profile")
     add.add_argument("name")
@@ -70,9 +85,42 @@ def emit(value):
     print(json.dumps(value, ensure_ascii=False, indent=2, default=str))
 
 
+def generate_command(args):
+    emit(generate(workspace_root(args.workspace), check=args.check, restore=args.restore_generated))
+
+
+def managed_template(root, name, backend, backends, cppstd, kind):
+    quote = json.dumps
+    if not name or not name[0].isalpha() or not all(char.isascii() and (char.isalnum() or char in "_.-") for char in name):
+        raise SetupError("Managed project names use lower-case letters, digits, dot, underscore or hyphen.")
+    library = kind == "library"
+    source = f"src/{name}.cpp" if library else "src/main.cpp"
+    target_kind = "static" if library else "executable"
+    lines = [
+        "schema = 1", "", "[project]", f"backends = {quote(backends)}", f"backend = {quote(backend)}",
+        f"cppstd = {cppstd}", 'default_profile = "debug"', "", "[package]", f"name = {quote(name)}",
+        'version = "0.1.0"', f"backend = {quote(backend)}", f"main_target = {quote(name)}",
+        "", f"[targets.{quote(name)}]", f"kind = {quote(target_kind)}", f"sources = [{quote(source)}]",
+    ]
+    if library:
+        lines += [f"headers = [{quote(f'include/{name}.hpp')}]", 'public_includes = ["include"]']
+    else:
+        lines += ["", f"[targets.{quote(name + '-smoke')}]", 'kind = "test"', f"sources = [{quote(source)}]"]
+    for mode in ("debug", "release-debug-info", "release"):
+        lines += ["", f"[profiles.{mode}]", f"mode = {quote(mode)}"]
+    values = {"PROJECT_NAME": name, "IDENTIFIER": name.replace("-", "_").replace(".", "_")}
+    write_new(root / CONFIG_NAME, "\n".join(lines) + "\n")
+    write_new(root / source, render("library.cpp" if library else "main.cpp", values))
+    if library:
+        write_new(root / f"include/{name}.hpp", render("library.hpp", values))
+    return Project.load(root)
+
+
 def init_command(args):
     base = args.workspace or Path.cwd()
     root = (base / (args.path or Path("."))).resolve()
+    if args.also_backend and not args.managed:
+        raise SetupError("--also-backend requires --managed.")
     if (root / CONFIG_NAME).is_file():
         project = Project.load(root)
         for name in ("backend", "cppstd", "kind"):
@@ -85,10 +133,22 @@ def init_command(args):
         name = root.name.lower()
         if not name or not name[0].isalnum() or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-._" for char in name):
             raise SetupError("Choose a project directory with a name made of letters, digits, dots, underscores or hyphens.")
-        project = create_config(
-            root, name, choose(args.backend, "Build backend", BACKENDS),
-            choose(args.cppstd, "C++ standard", STANDARDS), choose(args.kind, "Project type", KINDS),
-        )
+        backend = choose(args.backend, "Build backend", BACKENDS)
+        cppstd = choose(args.cppstd, "C++ standard", STANDARDS)
+        kind = choose(args.kind, "Project type", KINDS)
+        if args.managed:
+            project = managed_template(root, name, backend, list(dict.fromkeys([backend, *args.also_backend])),
+                                       cppstd, kind)
+        else:
+            project = create_config(root, name, backend, cppstd, kind)
+    if project.manifest:
+        for backend in args.also_backend:
+            project.for_backend(backend)
+        generate(root)
+        finish_initialization(project, args)
+        return
+    if args.managed:
+        raise SetupError("This project uses a legacy manifest. Review a transition with project adopt --managed.")
     reference = export_integration(project)
     scaffold(project, reference)
     finish_initialization(enable_managed_requirements(project), args)
@@ -96,6 +156,19 @@ def init_command(args):
 
 def adopt_command(args):
     root = ((args.workspace or Path.cwd()) / (args.path or Path("."))).resolve()
+    if args.managed:
+        if any((args.backend, args.cppstd, args.kind, args.manage_requirements, args.features)):
+            raise SetupError("Declare the project settings in the proposed managed manifest.")
+        if args.rollback:
+            emit(rollback(root, args.rollback))
+            return
+        if args.manifest is None:
+            raise SetupError("Provide the proposed managed configuration with --manifest.")
+        emit(migrate(root, args.manifest.resolve(), args.apply,
+                     finish=lambda: finish_initialization(Project.load(root), args, report=False)))
+        return
+    if args.apply or args.rollback or args.manifest:
+        raise SetupError("Migration options require --managed.")
     if not any((root / file).is_file() for file in ("conanfile.py", "conanfile.txt")):
         raise SetupError(f"No conanfile.py or conanfile.txt in {root}.")
     detected = [backend for backend, file in (("xmake", "xmake.lua"), ("bazel", "MODULE.bazel"))
@@ -119,13 +192,15 @@ def adopt_command(args):
     finish_initialization(project, args)
 
 
-def finish_initialization(project, args):
+def finish_initialization(project, args, *, report=True):
     for feature in args.features:
         enable(project, feature)
     add_ignores(project)
     lock = create_lock(project, offline=args.offline)
-    ensure_bzlmod_lock(project, offline=args.offline)
-    emit({"workspace": project.root, "backend": project.backend, "cppstd": project.cppstd, "conan_lock": lock})
+    if "bazel" in project.backends:
+        ensure_bzlmod_lock(project.for_backend("bazel"), offline=args.offline)
+    if report:
+        emit({"workspace": project.root, "backend": project.backend, "cppstd": project.cppstd, "conan_lock": lock})
 
 
 def ignore_command(args):
@@ -143,13 +218,13 @@ def info_command(args):
     project = Project.load(args.workspace)
     report = asdict(project)
     report["lockfiles"] = {"conan": project.root / "conan.lock"}
-    if project.backend == "bazel":
+    if "bazel" in project.backends:
         report["lockfiles"]["bzlmod"] = project.root / "MODULE.bazel.lock"
     emit(report)
 
 
 def profile_command(args):
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, getattr(args, "backend", None))
     if args.operation == "list":
         emit({"default": project.default_profile, "profiles": asdict(project)["profiles"]})
     elif args.operation == "show":
@@ -161,5 +236,9 @@ def profile_command(args):
     elif args.operation == "add":
         profile = Profile(args.compiler, args.cppstd or project.cppstd, args.mode, args.runtime)
         add_profile(project, args.name, profile)
+        if project.manifest:
+            generate(project.root)
     elif args.operation == "default":
         set_default_profile(project, args.name)
+        if project.manifest:
+            generate(project.root)

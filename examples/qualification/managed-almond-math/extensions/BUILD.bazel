@@ -1,0 +1,4 @@
+exports_files(
+    ["notes.txt", "value.cpp.in"],
+    visibility = ["//visibility:public"],
+)

@@ -27,6 +27,7 @@ def register(commands):
     }.items():
         parser = actions.add_parser(action, help=description)
         resolution_arguments(parser)
+        parser.add_argument("--backend", choices=("xmake", "bazel"))
         if action == "sync":
             parser.add_argument("--build-missing", action="store_true")
         parser.set_defaults(handler=dependencies_command)
@@ -61,7 +62,7 @@ def resolution_arguments(parser):
 
 
 def dependencies_command(args):
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, args.backend)
     prepared = project.prepare(args.profile)
     if args.action == "sync":
         metadata = install_dependencies(project, prepared, offline=args.offline,

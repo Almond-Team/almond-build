@@ -6,6 +6,8 @@ import json
 import os
 import re
 import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .instrumentation import DIAGNOSTIC_MODES, UNSUPPORTED, instrumentation
@@ -144,9 +146,15 @@ def conan_profile(selected, windows):
                 ]),
             }
             scoped.extend(f"{scope}:{name}={value}" for name, value in flags.items())
+    options = []
+    if managed := selected.get("managed"):
+        package = managed["package"] + "/*"
+        scoped.extend(f"{package}:user.almond:{key}={managed[key]}" for key in ("profile", "backend"))
+        options = [f"{package}:{key}={value}" for key, value in sorted(managed["options"].items())]
     return "\n".join([
         "[settings]", *(f"{name}={value}" for name, value in settings.items()),
         "", "[conf]", *(f"{name}={value}" for name, value in conf.items()), *scoped, "",
+        *(["[options]", *options, ""] if options else []),
     ])
 
 
@@ -162,6 +170,28 @@ def write_text(path, content):
             os.replace(staged, path)
         finally:
             staged.unlink(missing_ok=True)
+
+
+@contextmanager
+def workspace_write_lock(directory, message="Another process is changing the project configuration.", *, timeout=0):
+    directory.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + timeout
+    with (directory / "write.lock").open("a+b") as lock:
+        lock.seek(0)
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as error:
+                if time.monotonic() >= deadline:
+                    raise SetupError(message) from error
+                time.sleep(0.1)
+        yield
 
 
 def write_profiles(directory, host, windows):

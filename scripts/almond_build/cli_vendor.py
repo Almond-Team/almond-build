@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from .cli_dependency_edits import add_requirement, name_of, present
+from .cli_dependency_edits import add_requirement, binding_arguments, name_of, present
 from .cli_project import emit
 from .lock_candidates import create_candidate, managed_declarations
 from .project_config import Project
@@ -23,6 +23,7 @@ def register(actions, resolution_arguments):
     add = methods.add_parser("add")
     add.add_argument("source", type=Path)
     add.add_argument("--import", action="store_true", dest="import_tree")
+    binding_arguments(add)
     for parser in (add, update):
         resolution_arguments(parser)
         parser.add_argument("--preview", action="store_true")
@@ -37,8 +38,10 @@ def inspect_source(project, source):
     conan = project_conan(project)
     log = project.root / "build/conan/logs/vendor"
     metadata = json.loads(conan.run("inspect", recipe, "--format=json", log=log / "inspect.log").stdout)
-    if metadata.get("package_type") != "header-library" and not (source / "xmake.lua").is_file():
-        raise SetupError(f"Compiled vendor recipes require {source / 'xmake.lua'}.")
+    if metadata.get("package_type") != "header-library" and not any(
+        (source / entry).is_file() for entry in ("xmake.lua", "BUILD.bazel")
+    ):
+        raise SetupError(f"Compiled vendor recipes require xmake.lua or BUILD.bazel in {source}.")
     return export_recipe(conan, recipe, log / "export.log")
 
 
@@ -53,7 +56,7 @@ def vendor_command(args):
         emit({"exported": sync_vendor(project, name=args.name)})
         return 0
 
-    declarations = managed_declarations(project)
+    declarations, manifest_edit = managed_declarations(project)
     updating = args.operation == "update"
     if updating and args.name not in records:
         raise SetupError(f"Unknown vendor dependency {args.name!r}.")
@@ -74,11 +77,13 @@ def vendor_command(args):
     already_locked = any(
         pin.startswith(f"{name}/") for field in ("requires", "build_requires") for pin in old_graph.get(field, ())
     )
-    existing = [row for row in declarations["host"] if name_of(row["reference"]) == name]
+    existing = [row for row in declarations.get("host", []) if name_of(row["reference"]) == name]
     if existing:
         existing[0]["reference"] = reference
-    else:
-        add_requirement(declarations, "host", reference)
+    if not updating or not existing:
+        add_requirement(declarations, "host", reference, getattr(args, "component", None),
+                        getattr(args, "target", None), managed=bool(manifest_edit),
+                        visibility=getattr(args, "visibility", None))
     if importing:
         target = Path("vendor") / (f"{name}-{reference.rsplit('#', 1)[-1][:12]}" if updating else name)
         if (project.root / target).exists():
@@ -91,6 +96,7 @@ def vendor_command(args):
         inputs = (target.as_posix(),)
     records[name] = {"path": target.as_posix(), "reference": reference}
     plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+                            manifest_edit=manifest_edit,
                             local_files={"almond-vendor.json": json.dumps(records, indent=2) + "\n"},
                             clean=updating, imports=imports, expected_inputs=inputs)
     return present(project, plan, args.preview, confirm=updating or already_locked)

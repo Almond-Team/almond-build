@@ -40,7 +40,7 @@ def xmake_environment(directory, expected_key=None):
 
 
 def xmake_executable(environment):
-    executable = shutil.which("xmake", path=environment.get("PATH"))
+    executable = environment.get("ALMOND_XMAKE_PATH") or shutil.which("xmake", path=environment.get("PATH"))
     if not executable:
         raise SetupError("Xmake is missing. Run the Windows bootstrap.")
     return executable

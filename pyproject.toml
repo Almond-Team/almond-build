@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "LicenseRef-Almond-Build-Noncommercial-1.0"
 license-files = ["LICENSE", "NOTICE", "LICENSES/*"]
-dependencies = ["conan==2.34.0"]
+dependencies = ["conan==2.34.0", "tomlkit==0.14.0"]
 
 [project.scripts]
 almond = "almond_build.cli:main"

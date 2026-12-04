@@ -1,0 +1,4 @@
+int fixture_generated_offset()
+{
+	return 0;
+}

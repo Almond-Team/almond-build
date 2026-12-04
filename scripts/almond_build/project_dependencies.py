@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import tomllib
 from pathlib import Path
 
 from .configuration import write_text
@@ -59,6 +60,12 @@ def remote_arguments(offline, remote=None):
 
 
 def option_arguments(root):
+    manifest = root / "almond.toml"
+    if manifest.is_file():
+        document = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        if document.get("schema") == 1:
+            options = document.get("dependencies", {}).get("options", {})
+            return [arg for key, value in sorted(options.items()) for arg in ("-o:h", f"{key}={value}")]
     declaration = root / "almond-requires.json"
     if not declaration.is_file():
         return []

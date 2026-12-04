@@ -1,10 +1,10 @@
 """Use the selected Windows host profile for Bazel C++ actions."""
 
 import json
-import os
 import sys
 from pathlib import Path
 
+from .bazel_native import bazel_environment, bazel_flags
 from .windows import SetupError
 
 
@@ -46,41 +46,16 @@ def check_conan_configuration(selection, directory):
 
 
 def bazel_settings(selection):
-    compiler = selection["compiler"]
-    platform = "//:msvc" if compiler == "msvc" else "//:clang_cl"
-    environment = {
-        "BAZEL_VC": str(Path(selection["linker_path"]).parents[6]),
-        "BAZEL_VC_FULL_VERSION": selection["msvc_toolset"],
-        "BAZEL_WINSDK_FULL_VERSION": selection["sdk_version"],
-    }
-    arguments = [
-        f"--platforms={platform}",
-        f"--platform_suffix={selection['key'].rsplit('-', 1)[-1]}",
-        "--compilation_mode=" + ("dbg" if selection["build_type"] == "Debug" else "opt"),
-        "--features=-default_cpp_std",
-        f"--cxxopt={selection['compile_flags'][0]}",
-        f"--copt=/{selection['crt']}",
-        *(f"--linkopt={flag}" for flag in selection["link_flags"]),
-    ]
-    if selection["build_type"] in {"Debug", "RelWithDebInfo"}:
-        arguments += ["--features=generate_pdb_file"]
-    if selection["build_type"] == "RelWithDebInfo":
-        arguments += ["--copt=/Z7"]
-    if diagnostic := selection.get("diagnostic"):
-        arguments.extend(f"--copt={flag}" for flag in diagnostic["compile_flags"])
-        if diagnostic["runtime_dirs"]:
-            environment["PATH"] = os.pathsep.join([*diagnostic["runtime_dirs"], os.environ.get("PATH", "")])
-            arguments.append("--test_env=PATH")
-    if compiler == "msvc":
-        environment.update(
-            ALMOND_BAZEL_PYTHON=sys.executable,
-            ALMOND_BAZEL_MSVC_DRIVER=str(Path(__file__).with_name("msvc_bazel_driver.py")),
-        )
-    elif compiler == "clang-cl":
-        environment["BAZEL_LLVM"] = str(Path(selection["compiler_path"]).parents[1])
-        environment["ALMOND_BAZEL_CLANG_LINKER"] = selection["linker_path"]
-        arguments += [
-            f"--extra_execution_platforms={platform}",
-            "--extra_toolchains=@local_config_cc//:cc-toolchain-x64_windows-clang-cl",
-        ]
+    diagnostic = selection.get("diagnostic", {})
+    runtime = diagnostic.get("runtime_dirs", ())
+    environment = bazel_environment(
+        selection["compiler"], selection["compiler_path"], selection["linker_path"], selection["msvc_toolset"],
+        selection["sdk_version"], sys.executable, Path(__file__).with_name("msvc_bazel_driver.py"), runtime,
+    )
+    arguments = bazel_flags(
+        selection["compiler"], selection["key"], selection["build_type"], selection["compile_flags"][0],
+        selection["crt"], selection["link_flags"], diagnostic.get("compile_flags", ()),
+    )
+    if runtime:
+        arguments.append("--test_env=PATH")
     return arguments, environment

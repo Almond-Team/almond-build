@@ -8,7 +8,7 @@
 
 Понадобятся PowerShell и Python 3.11 или новее. Для сборки на Windows x64 установите Visual Studio или Build Tools с MSVC x64, Windows SDK и LLVM с `clang-cl`. Проверка окружения сверяет LLVM с manifest даже для профиля MSVC. Команда `almond env setup` подготавливает инструменты сборщика. Git понадобится для editable-зависимостей через submodules. [Закреплённые версии](../config/windows-tools.json) · [Подготовка Windows](windows-setup.md)
 
-Откройте PowerShell в каталоге исходников `almond-build`. Создайте отдельное окружение CLI и установите в него пакет. `pip` также установит закреплённую версию Conan.
+Откройте PowerShell в каталоге исходников `almond-build`. Создайте отдельное окружение CLI и установите в него пакет. `pip` также установит закреплённые версии Conan и TOML Kit.
 
 ```powershell
 $cliEnv = Join-Path $env:LOCALAPPDATA 'Almond\cli'
@@ -68,28 +68,27 @@ git push origin v0.1.0
 
 ## Первая сборка
 
-Выполните команды из каталога, где хотите создать тестовый проект. Для Xmake вызов `env setup` возвращает путь к `xmake.exe`. Добавьте его каталог в `PATH` текущего сеанса, чтобы его использовали сборка и запускаемая из этого сеанса IDE.
+Выполните команды из каталога, где хотите создать тестовый проект. `--managed` включает генерацию нативных файлов из `almond.toml`. Добавьте `--also-backend bazel` для второго сборщика.
 
 ```powershell
-almond project init demo --backend xmake --cppstd 20 --kind app
+almond project init demo --managed --backend xmake --also-backend bazel --cppstd 20 --kind app
 Set-Location .\demo
-$tools = almond env setup --backend xmake --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw 'Almond toolchain setup failed' }
-$env:Path = "$(Split-Path -Parent $tools.tools.xmake.path);$env:Path"
-almond build run
-almond test run
+almond build run --backend xmake
+almond test run --backend bazel
 ```
 
-`build run` соберёт и запустит приложение, а `test run` выполнит тест шаблона. Для отдельного проекта Bazel выполните следующий пример из родительского каталога. При инициализации CLI подготавливает Bazel и разрешает модули Bzlmod.
+`build run` соберёт и запустит приложение. `test run` выполнит тест шаблона. При инициализации CLI создаёт lock-файлы. Если включён Bazel, CLI также подготавливает Bazel и разрешает модули Bzlmod. При сборке управляемого проекта CLI находит инструмент в локальном кеше или загружает закреплённую версию. Для предварительной подготовки инструментов используйте `almond env setup --backend <сборщик>`.
+
+Для отдельного проекта Bazel выполните следующий пример из родительского каталога.
 
 ```powershell
-almond project init demo-bazel --backend bazel --cppstd 23 --kind app
+almond project init demo-bazel --managed --backend bazel --cppstd 23 --kind app
 Set-Location .\demo-bazel
 almond build run
 almond test run
 ```
 
-Выберите C++20 или C++23 для любого сборщика. Для библиотеки передайте `--kind library` и используйте `almond build`. Команда `almond project info` показывает выбранный проект и пути к его lock-файлам. Из родительского каталога можно вызвать `almond --workspace .\demo build`.
+Выберите C++20 или C++23 для любого сборщика. Для библиотеки передайте `--kind library` и используйте `almond build`. Команда `almond project info` показывает проект и пути к его lock-файлам. Из родительского каталога можно вызвать `almond --workspace .\demo build`. [Настройка управляемого проекта](managed-project.md)
 
 `almond env doctor` показывает обнаруженные компиляторы и SDK, а `almond env tools` — доступные сборочные инструменты. Передайте `--offline` для повторного запуска с заполненным локальным кешем. Для проекта Bazel заранее подготовьте кеш сборщика и кеш репозиториев для выбранного реестра.
 
@@ -120,12 +119,12 @@ almond project profile default clang-release
 ```powershell
 almond deps catalog --category blas-lapack
 almond deps catalog show mkl
-almond deps add eigen/5.0.1 --component eigen3
+almond deps add eigen/5.0.1 --target demo --component eigen3
 almond build --build-missing
 almond deps graph
 ```
 
-В новом проекте `deps add` записывает требование в `almond-requires.json` и добавляет совместимое разрешение в `conan.lock`. `--component eigen3` подключает нужный компонент к основной цели шаблона. Если CLI предлагает изменить уже закреплённые записи, он показывает кандидат для подтверждения. `--build-missing` позволяет собрать отсутствующие бинарники в выбранном профиле.
+В управляемом проекте `deps add` записывает требование в `almond.toml` и добавляет совместимое разрешение в `conan.lock`. Для объявления связи с целью используйте `--target demo --component eigen3`. В проектах, созданных без `--managed`, команда работает с `almond-requires.json`. Если меняются уже закреплённые записи, CLI показывает кандидат для подтверждения. `--build-missing` позволяет собрать отсутствующие бинарники в выбранном профиле. [Привязки компонентов управляемого проекта](managed-project.md#зависимости-и-закрепления)
 
 Для обновления сначала просмотрите изменения версий, ревизий и доступности бинарников. После просмотра примените нужный кандидат по его `id`.
 
@@ -156,7 +155,7 @@ almond build run --profile release
 almond ide open visual-studio --profile debug
 ```
 
-Для Rider укажите `almond ide open rider`. Если `rider64.exe` отсутствует в `PATH`, передайте путь к нему через `--executable` или откройте файл `.sln`, путь к которому выводит `ide generate`. Для Xmake IDE должна видеть `xmake.exe` в своём окружении.
+Для Rider укажите `almond ide open rider`. Если `rider64.exe` отсутствует в `PATH`, передайте путь к нему через `--executable` или откройте файл `.sln`, путь к которому выводит `ide generate`. В управляемом проекте `--backend` и `--profile` выбирают решение, а `--working-dir` и повторяемый `--run-arg` задают рабочий каталог и аргументы Run и Debug. Скрипты решения используют сохранённые пути инструментов. Для прежних Xmake-проектов добавьте `xmake.exe` в окружение IDE.
 
 Проверенные конфигурации и результаты нативных запусков описаны в отчёте. [Квалификация Almond CLI](cli-qualification.md)
 
@@ -166,16 +165,16 @@ almond ide open visual-studio --profile debug
 
 `almond perf bench run`, `baseline` и `report` работают с локальными результатами. `bench probe` сохраняет `request.json` с аргументами Bencher и контрольный Google Benchmark JSON. Отправка начинается только по команде `bench publish` с указанным сервером.
 
-`almond package create` собирает пакет по закреплениям выбранного профиля. `package verify --consumer <путь>` проверяет его независимым Conan test package. `package bundle` сохраняет архив кеша, runtime-файлы, символы, lock-файлы, SBOM и манифест. `package replay --consumer <путь>` поднимает отдельный кеш и сверяет закреплённые идентификаторы пакетов.
+`almond package create` собирает пакет по закреплениям выбранного профиля. Для управляемого проекта сборщик упаковки берётся из `package.backend` в `almond.toml`. `package verify --consumer <путь>` проверяет пакет независимым Conan test package. `package bundle` сохраняет архив кеша, runtime-файлы, символы, lock-файлы, SBOM и манифест. `package replay --consumer <путь>` поднимает отдельный кеш и сверяет закреплённые идентификаторы пакетов.
 
 ## Матрица команд
 
-Перед группой команд можно указать `--workspace <путь>`. Сборочные команды используют профиль проекта. `--profile <имя>` выбирает другой, а `--offline` проверяет работу с подготовленным кешем. `--help` показывает параметры выбранной команды.
+Перед группой команд можно указать `--workspace <путь>`. Сборочные команды используют профиль проекта. `--profile <имя>` выбирает профиль, `--backend <сборщик>` выбирает один из включённых сборщиков управляемого проекта, а `--offline` использует подготовленный кеш. `--help` показывает параметры выбранной команды.
 
 | Группа | Команды после `almond` |
 | --- | --- |
 | `env` | `doctor`, `tools`, `setup` |
-| `project` | `init [путь] --cppstd {20,23} --backend {xmake,bazel} --kind {app,library}`, `adopt [путь]`, `info`, `add-ignore [--check]`, `feature status`, `feature enable <graphify\|openspec\|agents>` |
+| `project` | `init [путь] [--managed] --cppstd {20,23} --backend {xmake,bazel} [--also-backend <сборщик>] --kind {app,library}`, `adopt [путь]`, `adopt --managed --manifest <файл> [--apply <id>]`, `adopt --managed --rollback <id>`, `generate [--check\|--restore-generated]`, `info`, `add-ignore [--check]`, `feature status`, `feature enable <graphify\|openspec\|agents>` |
 | `project profile` | `list`, `show <имя> [--prepare]`, `add <имя>`, `default <имя>` |
 | `deps` | `list`, `graph`, `check`, `sync [--build-missing]`, `add <reference>`, `remove <имя>`, `options show`, `options set <имя>=<значение>`, `update [имя] [--to <reference>] [--preview]` |
 | `deps catalog` | `catalog [--category <категория>] [--include-unverified]`, `catalog show <имя>` |

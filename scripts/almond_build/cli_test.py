@@ -9,8 +9,8 @@ from pathlib import Path
 from .cli_build import without_separator
 from .conan_graph import run_logged
 from .instrumentation import DIAGNOSTIC_MODES
-from .project_builder import bazel_run, install_dependencies, xmake_run
-from .project_config import Project
+from .project_builder import bazel_run, install_dependencies, native_target, xmake_run
+from .project_config import BACKENDS, Project
 from .resources import resource_root
 from .windows import SetupError
 
@@ -42,12 +42,13 @@ def register(commands):
 
 def settings(parser):
     parser.add_argument("--profile")
+    parser.add_argument("--backend", choices=BACKENDS)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--build-missing", action="store_true")
 
 
 def test_command(args):
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, getattr(args, "backend", None))
     if args.action == "coverage" and args.operation == "report":
         command = [sys.executable, "-B", resource_root() / "scripts/llvm_coverage.py",
                    *without_separator(args.arguments)]
@@ -69,6 +70,15 @@ def test_command(args):
 
 
 def prepare_tests(project, name, mode):
+    if project.manifest and mode:
+        if name is None:
+            candidates = [profile for profile, values in project.profiles.items() if values.mode == mode]
+            if len(candidates) == 1:
+                name = candidates[0]
+        name, profile = project.profile(name)
+        if profile.mode != mode:
+            raise SetupError(f"Select a profile with mode {mode} from almond.toml.")
+        return project.prepare(name)
     name, profile = project.profile(name)
     if mode:
         project = replace(project, profiles={**project.profiles, name: replace(profile, mode=mode)})
@@ -79,19 +89,20 @@ def test_project(project, args):
     mode = args.kind if args.action == "sanitize" else "coverage" if args.action == "coverage" else None
     prepared = prepare_tests(project, args.profile, mode)
     metadata = install_dependencies(project, prepared, offline=args.offline, build_missing=args.build_missing)
+    target = native_target(project, prepared, args.target) if args.action == "fuzz" else None
     if project.backend == "xmake":
         xmake_run(project, metadata, "f")
         if args.action == "list":
             return xmake_run(project, metadata, "show", ("-l", "testlist"))
         if args.action == "fuzz":
-            xmake_run(project, metadata, "build", ("-y", args.target))
-            return xmake_run(project, metadata, "run", (args.target, *without_separator(args.arguments)))
+            xmake_run(project, metadata, "build", ("-y", target))
+            return xmake_run(project, metadata, "run", (target, *without_separator(args.arguments)))
         selected = (args.filter,) if getattr(args, "filter", None) else ()
         return xmake_run(project, metadata, "test", ("-y", *selected))
     if args.action == "list":
         return bazel_run(project, prepared, metadata, "query", ('kind(".*_test", //...)',), offline=args.offline)
     if args.action == "fuzz":
         return bazel_run(project, prepared, metadata, "run",
-                         (args.target, "--", *without_separator(args.arguments)), offline=args.offline)
+                         (target, "--", *without_separator(args.arguments)), offline=args.offline)
     selected = (f"--test_filter={args.filter}",) if getattr(args, "filter", None) else ()
     return bazel_run(project, prepared, metadata, "test", ("//...", *selected), offline=args.offline)

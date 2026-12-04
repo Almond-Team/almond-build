@@ -6,12 +6,12 @@
 
 - Start with `README.md` and the relevant guide under `docs/`. OpenSpec proposals and specifications live under `openspec/`.
 - The Python package in `scripts/almond_build/` exposes the `almond` command. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `templates/`.
-- `almond project init` scaffolds a project. `almond project adopt` registers an existing project after its Conan recipe and build adapters are in place. Keep existing targets and build definitions under the consumer's control. See `docs/cli.md` and `docs/cli-adopt.md`.
+- `almond project init` scaffolds a project. `almond project adopt` registers existing native definitions. Use `--managed` to opt into an `almond.toml` that owns generated Conan, Xmake, and Bazel definitions. Review the migration plan before applying it. See `docs/cli.md`, `docs/cli-adopt.md`, and `docs/managed-project.md`.
 
 ## Toolchain
 
 - Use C++20 as the baseline. Preserve the C++23 mode for consumers and qualify changes to it separately. Target Windows 10 and 11 first, with MSVC as the primary compiler and clang-cl as a separately configured alternative. Preserve Linux portability in shared interfaces. Resolve Windows tool versions from `config/windows-tools.json`.
-- Use Xmake to define and build Almond Math targets. Keep source lists, target rules, and build actions in `xmake.lua`.
+- Use Xmake to build Almond Math targets. In projects with native definitions, keep Xmake source lists, target rules, and build actions in `xmake.lua`. In managed projects, declare portable targets in `almond.toml` and keep handwritten rules in the registered extension files.
 - Use Conan 2 for C++ dependency resolution, profiles, and packaging. A consumer recipe defines the dependency graph for each final build and provides resolved metadata to Xmake.
 - Use Bazel through Bazelisk for experiments and future Almond Library build coordination. Bazel's build rules may use Bzlmod. C++ libraries supplied by Conan must use the same Conan resolution in both build systems.
 - Keep Rider and Visual Studio solution actions working for build, rebuild, run, and clean. Use the same backend targets, profile, and Conan resolution as the CLI. Solution actions may call shared scripts and tools directly.
@@ -37,7 +37,7 @@
 ## Local output
 
 - Put Conan-generated metadata and environment scripts under `build/conan/` and generated Rider solutions under `build/rider/`. Use separate output directories for incompatible build configurations.
-- Track recipes, shared profiles, build definitions, `almond.toml`, and lockfiles used for reproducibility. Keep generated build files and personal IDE settings local. Shared Rider settings may be tracked.
+- Track recipes, shared profiles, build definitions, `almond.toml`, and lockfiles used for reproducibility. For managed projects, track `.almond/generated.json` and the files it owns. Keep prepared build outputs and personal IDE settings local. Shared Rider settings may be tracked.
 
 ## Graphify
 

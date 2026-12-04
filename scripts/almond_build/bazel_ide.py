@@ -103,7 +103,9 @@ def uses_cpp_modules(command, target):
     ).strip())
 
 
-def project_model(command, workspace, execution_root, output_base, target, direct_files, modules, build_flags):
+def project_model(command, workspace, execution_root, output_base, target, direct_files, modules, build_flags, *,
+                  compile_owner=None):
+    compile_owner = compile_owner or target
     graph = json.loads(bazel_output(
         command, "aquery", "--output=jsonproto", "--features=-compiler_param_file",
         *build_flags,
@@ -118,7 +120,7 @@ def project_model(command, workspace, execution_root, output_base, target, direc
         source = compile_source(flags, workspace, execution_root)
         if source is None:
             continue
-        if owner != target and source.suffix.lower() not in MODULES:
+        if owner != compile_owner and source.suffix.lower() not in MODULES:
             continue
         includes = list(flag_values(flags, "/external:I", "/I", "-I", "-isystem", "-iquote"))
         for variable in action.get("environmentVariables", []):
@@ -131,7 +133,7 @@ def project_model(command, workspace, execution_root, output_base, target, direc
                                 for value in flag_values(flags, "/FI", "-include"))),
         )
         compile_contexts[source] = context
-        if owner == target:
+        if owner == compile_owner:
             direct_contexts.append(context)
     if any(file.suffix.lower() in SOURCES for file in direct_files) and not direct_contexts:
         raise SetupError(f"Bazel did not expose a C++ compile action for {target} in the selected profile.")

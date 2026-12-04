@@ -5,11 +5,13 @@ import json
 import re
 import tomllib
 from argparse import Namespace
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .configuration import MODES, configuration, discover_profile_environment, write_profiles, write_text
 from .instrumentation import DIAGNOSTIC_MODES
+from .managed_guard import verify_generated
+from .managed_model import parse_model, resolve_model
 from .resources import resource_root
 from .tools import read_manifest
 from .windows import SetupError
@@ -69,11 +71,25 @@ class Project:
     default_profile: str
     profiles: dict[str, Profile]
     managed_requirements: bool
+    manifest: dict | None = None
 
     @classmethod
-    def load(cls, start=None):
+    def load(cls, start=None, backend=None):
         root = workspace_root(start)
         document = tomllib.loads((root / CONFIG_NAME).read_text(encoding="utf-8"))
+        if "schema" in document:
+            model = parse_model(root, document)
+            settings = model["project"]
+            package = model["package"]
+            target = model["targets"][package["main_target"]]
+            project = cls(
+                root, package["name"], settings["backend"], settings["cppstd"],
+                "app" if target["kind"] in {"executable", "test"} else "library",
+                settings["default_profile"],
+                {name: Profile.from_table(row, settings["cppstd"]) for name, row in model["profiles"].items()},
+                True, model,
+            )
+            return project.for_backend(backend)
         row = document.get("project", {})
         tables = document.get("profiles", {})
         dependencies = document.get("dependencies", {})
@@ -82,7 +98,7 @@ class Project:
         name = row.get("name")
         if not isinstance(name, str) or not name:
             raise SetupError(f"Project name is missing from {root / CONFIG_NAME}.")
-        backend = _choice("backend", row.get("backend"), BACKENDS)
+        default_backend = _choice("backend", row.get("backend"), BACKENDS)
         cppstd = _choice("cppstd", row.get("cppstd", 20), STANDARDS)
         kind = _choice("kind", row.get("kind", "app"), KINDS)
         profiles = {}
@@ -94,7 +110,17 @@ class Project:
         managed = dependencies.get("managed", False)
         if type(managed) is not bool:
             raise SetupError(f"dependencies.managed must be true or false in {root / CONFIG_NAME}.")
-        return cls(root, name, backend, cppstd, kind, default, profiles, managed)
+        return cls(root, name, default_backend, cppstd, kind, default, profiles, managed).for_backend(backend)
+
+    @property
+    def backends(self):
+        return tuple(self.manifest["project"]["backends"]) if self.manifest else (self.backend,)
+
+    def for_backend(self, backend=None):
+        if backend is None or backend == self.backend:
+            return self
+        _choice("backend enabled for this project", backend, self.backends)
+        return replace(self, backend=backend)
 
     def profile(self, name=None):
         name = name or self.default_profile
@@ -102,15 +128,33 @@ class Project:
         return name, self.profiles[name]
 
     def prepare(self, name=None, overrides=None):
-        _, profile = self.profile(name)
+        name, profile = self.profile(name)
+        managed = None
+        if self.manifest:
+            managed = resolve_model(self.manifest, name, self.backend)["configuration"]
+            if (managed["platform"], managed["arch"]) != ("windows", "x86_64"):
+                raise SetupError(f"Profile {name} has no prepared CLI toolchain for "
+                                 f"{managed['platform']}/{managed['arch']}.")
+            generated = verify_generated(self.root)
         defaults = dict(vs_root=None, msvc_toolset=None, clang_cl=None, sdk_root=None, sdk_version=None)
         if overrides is not None:
             defaults.update({key: getattr(overrides, key, None) for key in defaults})
         manifest = read_manifest(resource_root() / "config/windows-tools.json")
         windows = discover_profile_environment(Namespace(**defaults), manifest)
         selected = configuration(windows, profile.compiler, profile.cppstd, profile.mode, profile.runtime)
+        if managed is not None:
+            lock = self.root / "conan.lock"
+            selected["managed"] = {
+                "profile": name, "backend": self.backend, "package": self.name, "options": managed["options"],
+                "generated": generated, "conan_lock": hashlib.sha256(lock.read_bytes()).hexdigest() if lock.is_file()
+                else None,
+            }
+            prefix, toolchain_key = selected["key"].rsplit("-", 1)
+            identity = json.dumps(selected["managed"], sort_keys=True, separators=(",", ":"))
+            digest = hashlib.sha256(f"{toolchain_key}\0{identity}".encode()).hexdigest()[:16]
+            selected["key"] = f"{prefix}-{digest}"
         declarations = self.root / "almond-requires.json"
-        if declarations.is_file():
+        if managed is None and declarations.is_file():
             options = json.loads(declarations.read_text(encoding="utf-8")).get("options")
             if options:
                 options_key = json.dumps(options, sort_keys=True, separators=(",", ":"))

@@ -10,8 +10,8 @@ from .cli_project import emit
 from .conan_graph import (
     Conan, dependency_edges, package_records, profiles, python_requires, read_json, run_logged, write_json,
 )
-from .project_builder import bazel_invocation
-from .project_config import Project
+from .project_builder import bazel_invocation, managed_xmake_executable
+from .project_config import BACKENDS, Project
 from .project_dependencies import export_integration, option_arguments, project_conan, remote_arguments, sync_vendor
 from .release import bzlmod_records, cyclonedx, inventory, verify_release_files, verify_replayed_packages
 from .tools import artifact_sha256
@@ -24,6 +24,7 @@ def register(commands):
     for action in ("create", "verify", "bundle", "sbom", "replay"):
         command = actions.add_parser(action)
         command.add_argument("--profile")
+        command.add_argument("--backend", choices=BACKENDS)
         command.add_argument("--offline", action="store_true")
         if action in {"verify", "replay"}:
             command.add_argument("--consumer", type=Path, required=True)
@@ -40,7 +41,7 @@ def register(commands):
 
 
 def package_command(args):
-    project = Project.load(args.workspace)
+    project = Project.load(args.workspace, getattr(args, "backend", None))
     conan = project_conan(project)
     if args.action == "cache":
         if args.operation == "export":
@@ -49,12 +50,17 @@ def package_command(args):
             result = conan.run("cache", "restore", args.archive.resolve())
         print(result.stdout.strip())
         return 0
+    if project.manifest:
+        backend = project.manifest["package"]["backend"]
+        if args.action == "create" and args.backend and args.backend != backend:
+            raise SetupError(f"Package creation uses the {backend} backend declared in almond.toml [package].")
+        project = project.for_backend(args.backend or backend)
     prepared = project.prepare(args.profile)
     directory = project.root / "build/package" / prepared["configuration"]["key"]
     directory.mkdir(parents=True, exist_ok=True)
     selected = profiles(Path(prepared["profiles"]["directory"]))
     if args.action == "create":
-        output = package_create(project, conan, selected, directory, args)
+        output = package_create(project, conan, prepared, selected, directory, args)
     elif args.action == "verify":
         output = package_verify(conan, args.consumer, selected, directory, args.offline)
     elif args.action == "bundle":
@@ -67,7 +73,7 @@ def package_command(args):
     return 0
 
 
-def package_create(project, conan, selected, directory, args):
+def package_create(project, conan, prepared, selected, directory, args):
     lock = project.root / "conan.lock"
     if not lock.is_file():
         raise SetupError(f"Missing {lock}. Run almond deps lock create.")
@@ -87,6 +93,15 @@ def package_create(project, conan, selected, directory, args):
     builds = ["--build=missing"] if args.build_missing else [
         f"--build={name}/*", *(f"--build=missing:{ref.split('#', 1)[0]}" for ref in vendor),
     ]
+    if project.manifest:
+        if project.backend == "xmake":
+            executable = managed_xmake_executable(project, offline=args.offline)
+            selected = [*selected, "-c:h", f"user.almond:xmake={executable}"]
+        else:
+            command, _, environment = bazel_invocation(project, prepared, offline=args.offline, prepare=True)
+            conan.env.update(environment, CONAN_HOME=str(conan.home), ALMOND_BAZEL_PATH=str(command[0]), PYTHONUTF8="1")
+            if args.offline:
+                selected = [*selected, "-c:h", "user.almond:bazel_offline=True"]
     result = conan.run("create", project.root, *selected, *option_arguments(project.root),
                        *remote_arguments(args.offline), "--lockfile", lock, *builds, "--format=json",
                        log=directory / "create.log")

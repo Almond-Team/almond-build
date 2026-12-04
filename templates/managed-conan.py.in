@@ -1,0 +1,299 @@
+"""Generated from almond.toml by almond project generate."""
+
+import hashlib
+import json
+import runpy
+import sys
+from pathlib import Path
+from types import MappingProxyType
+
+from conan import ConanFile
+from conan.errors import ConanException
+from conan.tools.env import Environment
+from conan.tools.files import copy, save
+
+
+ROOT = Path(__file__).resolve().parent
+MODEL = json.loads((ROOT / ".almond/model.json").read_text(encoding="utf-8"))
+GUARD = runpy.run_path(str(ROOT / ".almond/managed_guard.py"))
+RESOLVE = runpy.run_path(str(ROOT / ".almond/managed_model.py"))["resolve_model"]
+PACKAGING = runpy.run_path(str(ROOT / ".almond/managed_packaging.py"))
+LINK_FLAGS = @LINK_FLAGS@
+SELECTION = "almond-managed.json"
+PACKAGE_TYPES = {"header-only": "header-library", "static": "static-library",
+                 "shared": "shared-library", "executable": "application", "test": "application"}
+BUILD_TYPES = {"debug": "Debug", "release-debug-info": "RelWithDebInfo", "profile": "RelWithDebInfo",
+               "release": "Release"}
+
+
+def verify(root):
+    try:
+        return GUARD["verify_generated"](root)
+    except (OSError, ValueError) as error:
+        raise ConanException(str(error)) from error
+
+
+def inventory_paths():
+    return [*GUARD["inventory"](ROOT)["outputs"], "almond.toml", GUARD["INVENTORY"]]
+
+
+def source_patterns():
+    for row in MODEL["targets"].values():
+        for scope in (row, *row["variants"]):
+            for key in ("sources", "headers", "resources"):
+                yield from scope.get(key, [])
+    for row in MODEL["extensions"].values():
+        yield row["path"]
+        yield from row["inputs"]
+        if row.get("build_file"):
+            yield row["build_file"]
+
+
+class AlmondProject(ConanFile):
+    name = @NAME@
+    version = @VERSION@
+    package_type = @PACKAGE_TYPE@
+    options = @OPTIONS@
+    default_options = @DEFAULT_OPTIONS@
+    settings = "os", "arch", "compiler", "build_type"
+    python_requires = @INTEGRATION@
+
+    def selected(self, backend=None, *, packaging=False, native_options=None):
+        project = MODEL["project"]
+        backend = backend or (MODEL["package"]["backend"] if packaging else
+                              self.conf.get("user.almond:backend", default=project["backend"]))
+        profile = self.conf.get("user.almond:profile", default=project["default_profile"])
+        options = self.options if native_options is None else native_options
+        actual = {}
+        for key, definition in MODEL["options"].items():
+            value = str(options.get_safe(key))
+            actual[key] = value == "True" if definition["values"] == [False, True] else value
+        try:
+            return RESOLVE(MODEL, profile, backend, actual)
+        except ValueError as error:
+            raise ConanException(str(error)) from error
+
+    def configure(self):
+        selected = self.selected(packaging=True)
+        artifact = selected["targets"][MODEL["package"]["main_target"]]["kind"]
+        self.package_type = PACKAGE_TYPES[artifact]
+        self.package_type_traits = {
+            "run": any(selected["targets"][key]["kind"] == "shared" for key in selected["components"]),
+        }
+
+    def requirements(self):
+        for row in self.selected()["dependencies"]["host"]:
+            self.requires(row["reference"])
+
+    def build_requirements(self):
+        for row in self.selected()["dependencies"]["build"]:
+            self.tool_requires(row["reference"])
+
+    def validate(self):
+        verify(ROOT)
+
+    def package_id(self):
+        selected = self.selected(packaging=True, native_options=self.info.options)
+        contract = {key: selected[key] for key in ("targets", "components", "dependencies", "extensions")}
+        identity = hashlib.sha256(json.dumps(contract, sort_keys=True).encode()).hexdigest()[:16]
+        self.info.conf.define("user.almond:package_backend", MODEL["package"]["backend"])
+        self.info.conf.define("user.almond:package_contract", identity)
+
+    def validate_host(self, configuration):
+        mode = configuration["mode"]
+        compiler = configuration["compiler"]
+        build_type = BUILD_TYPES.get(mode, "Debug" if compiler == "msvc" else "RelWithDebInfo")
+        runtime = configuration["runtime"] or ("static" if mode == "ubsan" else "dynamic")
+        expected = {
+            "os": configuration["platform"].capitalize(),
+            "arch": configuration["arch"],
+            "compiler": "clang" if compiler == "clang-cl" else compiler,
+            "compiler.cppstd": str(configuration["cppstd"]),
+            "compiler.runtime": runtime,
+            "compiler.runtime_type": "Debug" if build_type == "Debug" else "Release",
+            "build_type": build_type,
+        }
+        differences = [f"{key} expected {value}, got {self.settings.get_safe(key)}"
+                       for key, value in expected.items() if self.settings.get_safe(key) != value]
+        if self.conf.get("user.almond:instrumentation") != (None if mode in BUILD_TYPES else mode):
+            differences.append(f"instrumentation does not match mode {mode}")
+        if differences:
+            raise ConanException(f"Conan host profile {configuration['profile']} mismatch: {', '.join(differences)}")
+
+    def run_extensions(self, stage, selection):
+        source = Path(self.source_folder).resolve()
+        destination = (Path(self.generators_folder) / "extensions" if stage == "generate" else
+                       Path(self.package_folder) / "res" / "almond")
+        for key, rule in selection["extensions"].items():
+            if rule["backend"] != "conan" or rule["stage"] != stage:
+                continue
+            targets = tuple(target for target in rule["targets"] if target in selection["targets"])
+            if rule["targets"] and not targets:
+                continue
+            description = f"Conan extension {key} ({rule['path']}, {stage}, {', '.join(targets) or self.name})"
+            directory = (destination / key).resolve()
+            if not directory.is_relative_to(destination.resolve()):
+                raise ConanException(f"{description}: output directory escapes the extension directory.")
+            directory.mkdir(parents=True, exist_ok=True)
+            inputs = tuple(dict.fromkeys(path for pattern in rule["inputs"] for path in sorted(source.glob(pattern))
+                                         if path.is_file()))
+            if any(not path.resolve().is_relative_to(source) for path in inputs):
+                raise ConanException(f"{description}: input escapes the source directory.")
+            configuration = selection["configuration"]
+            context = MappingProxyType({
+                "source": source, "output": directory, "inputs": inputs, "outputs": tuple(rule["outputs"]),
+                "profile": configuration["profile"], "options": MappingProxyType(configuration["options"]),
+                "targets": targets,
+            })
+            try:
+                module = runpy.run_path(str(GUARD["managed_path"](source, rule["path"])))
+                result = module[rule["symbol"]](context)
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                raise ConanException(f"{description}: {error}. Profile, targets and options are read-only.") from error
+            if result is not None:
+                fields = ", ".join(sorted(map(str, result))) if isinstance(result, dict) else type(result).__name__
+                raise ConanException(f"{description}: unexpected returned fields {fields}. Write declared outputs.")
+            for path in rule["outputs"]:
+                if not GUARD["managed_path"](directory, path).is_file():
+                    raise ConanException(f"{description}: missing output {path}.")
+
+    def export(self):
+        verify(ROOT)
+        for path in inventory_paths():
+            if path != "conanfile.py":
+                copy(self, path, src=self.recipe_folder, dst=self.export_folder)
+
+    def export_sources(self):
+        verify(ROOT)
+        for path in inventory_paths():
+            copy(self, path, src=self.recipe_folder, dst=self.export_sources_folder)
+        for path in ("conan.lock", "MODULE.bazel.lock"):
+            copy(self, path, src=self.recipe_folder, dst=self.export_sources_folder)
+        for pattern in dict.fromkeys(source_patterns()):
+            for source in sorted(ROOT.glob(pattern)):
+                if not source.resolve().is_relative_to(ROOT):
+                    raise ConanException(f"Exported source escapes the workspace: {source}")
+                if source.is_file():
+                    copy(self, source.relative_to(ROOT).as_posix(), src=self.recipe_folder,
+                         dst=self.export_sources_folder)
+
+    def layout(self):
+        integration = self.python_requires["almond-build"].module
+        integration.xmake_layout(self)
+        options = self.selected()["configuration"]["options"]
+        if options:
+            digest = hashlib.sha256(json.dumps(options, sort_keys=True).encode()).hexdigest()[:10]
+            self.folders.generators += f"-{digest}"
+
+    def generate(self):
+        integration = self.python_requires["almond-build"].module
+        selected = self.selected(packaging=bool(self.package_folder))
+        self.validate_host(selected["configuration"])
+        selectors = tuple(dict.fromkeys(binding["selector"] for row in selected["dependencies"]["host"]
+                                        for binding in row["bindings"] if binding["target"] in selected["targets"]))
+        integration.XmakeToolchain(self).generate()
+        integration.XmakeDeps(self, selectors).generate()
+        directory = Path(self.generators_folder)
+        interfaces = json.loads((directory / "almond-deps.json").read_text(encoding="utf-8"))
+        PACKAGING["add_runtime_imports"](self, interfaces)
+        save(self, "almond-deps.json", json.dumps(interfaces, indent=2) + "\n")
+        toolchain = json.loads((directory / "almond-toolchain.json").read_text(encoding="utf-8"))
+        selected["generated"] = verify(ROOT)
+        selected["lock"] = GUARD["current_digest"](Path(self.source_folder).resolve(), "conan.lock")
+        selected["python"] = sys.executable
+        selected["toolchain"] = toolchain
+        selected["graph"] = sorted({
+            f"{dep.ref}:{dep.pref.package_id}#{dep.pref.revision}"
+            for dep in self.dependencies.host.values() if dep.pref
+        })
+        save(self, "almond-bazel.json", json.dumps(toolchain, indent=2) + "\n")
+        generated = ["almond-deps.json", "almond-toolchain.json", "almond-bazel.json", "almond-conan.lua"]
+        if "xmake" in MODEL["project"]["backends"]:
+            view = self.selected("xmake")
+            render = runpy.run_path(str(ROOT / ".almond/managed_xmake.py"))["targets_lua"]
+            save(self, "almond-targets.lua", render(view, self.source_folder, toolchain["builddir"]))
+            generated.append("almond-targets.lua")
+        self.run_extensions("generate", selected)
+        selected["inputs"] = {name: GUARD["digest"]((directory / name).read_text(encoding="utf-8"))
+                              for name in generated}
+        save(self, SELECTION, json.dumps(selected, ensure_ascii=False, indent=2) + "\n")
+        if "bazel" in MODEL["project"]["backends"]:
+            native = runpy.run_path(str(ROOT / ".almond/bazel_native.py"))
+            variables = native["bazel_environment"](
+                toolchain["toolchain"], toolchain["driver"], toolchain["linker"], toolchain["toolset"],
+                toolchain["sdk"], sys.executable, Path(self.source_folder) / ".almond/msvc_bazel_driver.py",
+            )
+            environment = Environment()
+            environment.define("ALMOND_MANAGED_SELECTION", (directory / SELECTION).as_posix())
+            for name, value in variables.items():
+                environment.define(name, value)
+            environment.vars(self, scope="build").save_script("almond-managed-env")
+
+    def prepared(self, selection):
+        source = Path(self.source_folder).resolve()
+        directory = Path(self.generators_folder)
+        expected = {key: selection["configuration"][key] for key in ("profile", "backend", "options")}
+        try:
+            return GUARD["verify_prepared"](source, directory / SELECTION, expected)
+        except (OSError, ValueError) as error:
+            raise ConanException(str(error)) from error
+
+    def build(self):
+        packaging = bool(self.package_folder)
+        selection = self.selected(packaging=packaging)
+        prepared = self.prepared(selection)
+        if selection["configuration"]["backend"] == "xmake":
+            xmake = self.python_requires["almond-build"].module.Xmake(self)
+            xmake.configure()
+            if packaging:
+                for target in PACKAGING["component_rows"](selection):
+                    xmake.build(target["name"])
+            else:
+                xmake.build()
+        else:
+            artifacts = PACKAGING["bazel_run"](
+                self, Path(self.source_folder).resolve(), prepared, prepared["toolchain"],
+                LINK_FLAGS[str(self.settings.build_type)], packaging=packaging,
+            )
+            save(self, str(Path(self.generators_folder) / "almond-artifacts.json"), json.dumps(artifacts) + "\n")
+
+    def package(self):
+        selection = self.selected(packaging=True)
+        self.prepared(selection)
+        source = Path(self.source_folder).resolve()
+        package = Path(self.package_folder)
+        if selection["configuration"]["backend"] == "xmake":
+            xmake = self.python_requires["almond-build"].module.Xmake(self)
+            for target in PACKAGING["component_rows"](selection):
+                xmake._run("install", "-o", self.package_folder, target["name"])
+        else:
+            artifacts = json.loads((Path(self.generators_folder) / "almond-artifacts.json").read_text(encoding="utf-8"))
+            PACKAGING["install_bazel"](source, package, selection, artifacts)
+        PACKAGING["verify_package"](source, package, selection)
+        self.run_extensions("package", selection)
+
+    def package_info(self):
+        selected = self.selected(packaging=True)
+        named = selected["targets"]
+        for key in selected["components"]:
+            target = named[key]
+            component = self.cpp_info.components[key]
+            component.set_property("cmake_target_name", f"{self.name}::{key}")
+            runtime = target.get("runtime_deps", [])
+            if missing := [name for name in runtime if name not in selected["components"]]:
+                raise ConanException(f"Package component {key} needs shared runtime components: {', '.join(missing)}")
+            if runtime:
+                component.set_property("almond_runtime_libraries", [named[name]["name"] for name in runtime])
+            component.includedirs = ["include"] if target["headers"] else []
+            component.defines = target["public_defines"]
+            component.bindirs = ["bin"] if target["kind"] == "shared" else []
+            component.libs = [target["name"]] if target["kind"] in {"static", "shared"} else []
+            component.system_libs = target["syslinks"] if target["kind"] == "static" else []
+            component.requires = [edge for edge in target["public_deps"] if edge in selected["components"]]
+            if target["kind"] == "static":
+                component.requires.extend(edge for edge in target["deps"] if edge in selected["components"]
+                                          and named[edge]["kind"] != "header-only")
+            for row in selected["dependencies"]["host"]:
+                for binding in row["bindings"]:
+                    if binding["target"] == key and binding["visibility"] == "public":
+                        component.requires.append(binding["selector"])
