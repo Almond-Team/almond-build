@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 from almond_build.bazel_ide import HEADERS, MODULES, bazel_output, project_model, project_sources, uses_cpp_modules
 from almond_build.configuration import write_text
 from almond_build.managed_guard import SELECTION
+from almond_build.project_launch import bazel_runfiles_environment
 from almond_build.resources import resource_root
 from almond_build.tools import PROJECT_ROOT
 from almond_build.windows import SetupError
@@ -20,6 +22,10 @@ from almond_build.xmake_config import xmake_environment, xmake_executable
 MSBUILD_NS = "http://schemas.microsoft.com/developer/msbuild/2003"
 VC_PROJECT_TYPE = "{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}"
 INHERITED_PATH = "$([System.Environment]::GetEnvironmentVariable('PATH'))"
+SOLUTION_PROJECT = re.compile(
+    r'^Project\("[^"\n]+"\) = "(?P<name>[^"\n]+)", "(?P<file>[^"\n]+)"[^\n]*\n.*?^EndProject\s*?\n',
+    re.MULTILINE | re.DOTALL,
+)
 
 
 def debugger_path(directories):
@@ -42,10 +48,68 @@ def solution_profile(args, configuration):
     return args.almond_profile if args.managed else configuration["key"]
 
 
+def solution_output(args, configuration):
+    directory = args.output / args.backend / solution_profile(args, configuration)
+    return directory / args.variant if args.variant else directory
+
+
+def check_solution_export(args):
+    path = args.solution_file
+    if path is None:
+        return
+    if (not args.variant or path.suffix.lower() != ".sln" or path.is_symlink()
+            or not path.parent.resolve().is_relative_to(args.workspace)):
+        raise SetupError(f"Invalid solution export path: {path}")
+    if not path.exists():
+        return
+    lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if path.is_file() else []
+    if export_marker(args) not in lines:
+        raise SetupError(f"A user file already exists at the solution export path: {path}")
+
+
+def export_marker(args):
+    return f"# Almond Build export: {args.variant}"
+
+
+def publish_solution(args, source):
+    if args.launch_target is None and args.solution_file is None:
+        return source
+    contents = source.read_text(encoding="utf-8-sig")
+    if args.launch_target:
+        projects = list(SOLUTION_PROJECT.finditer(contents))
+        startup = next((item for item in projects if item["name"] == args.launch_target), None)
+        if startup is None:
+            raise SetupError(f"Launch target {args.launch_target} is missing from {source}.")
+        begin = projects[0].start()
+        contents = contents[:begin] + startup[0] + contents[begin:startup.start()] + contents[startup.end():]
+    if args.solution_file is None:
+        write_text(source, contents)
+        return source
+
+    destination = args.solution_file
+
+    def rebase(project):
+        relative = project["file"]
+        if re.fullmatch(r"\{[0-9A-Fa-f-]+\}", relative):
+            return project[0]
+        if Path(relative).suffix.lower() not in {".vcxproj", ".csproj", ".fsproj", ".vbproj"}:
+            return project[0]
+        path = os.path.relpath(source.parent / relative, destination.parent)
+        start, end = (offset - project.start() for offset in project.span("file"))
+        return project[0][:start] + path + project[0][end:]
+
+    contents = SOLUTION_PROJECT.sub(rebase, contents)
+    lines = contents.splitlines(keepends=True)
+    lines.insert(2, export_marker(args) + "\n")
+    check_solution_export(args)
+    write_text(destination, "".join(lines))
+    return destination
+
+
 def xmake_solution(args):
     prepared, environment = xmake_environment(args.conan_dir)
     executable = xmake_executable(environment)
-    output = args.output / "xmake" / solution_profile(args, prepared)
+    output = solution_output(args, prepared)
     subprocess.run(
         [executable, "project", "-k", "vsxmake", "-a", "x64", "-m", prepared["mode"], str(output)],
         cwd=args.workspace, env=environment, check=True,
@@ -84,24 +148,25 @@ def xmake_solution(args):
         xml.SubElement(launcher, f"{{{MSBUILD_NS}}}XmakeProgramFile").text = str(profile_command)
         if args.managed:
             xml.SubElement(launcher, f"{{{MSBUILD_NS}}}XmakeCleanAll").text = "false"
+        selected_launch = args.launch_target is None or project.stem == args.launch_target
         for paths in tree.findall("m:PropertyGroup[@Label='XmakePath']", namespace):
             target_directory = paths.find("m:XmakeTargetDir", namespace)
             run_directory = paths.find("m:XmakeRunDir", namespace)
             if target_directory is not None and not target_directory.text:
                 target_directory.text = str(Path(prepared["builddir"]))
             if run_directory is not None:
-                if args.working_dir is not None:
+                if selected_launch and args.working_dir is not None:
                     run_directory.text = str(args.working_dir)
                 elif not run_directory.text:
                     run_directory.text = "$(XmakeTargetDir)"
-        if args.run_arg:
+        if selected_launch and (args.run_arg or args.launch_target):
             for arguments in tree.findall("m:PropertyGroup[@Label='XmakeConfig']/m:XmakeRunArgs", namespace):
                 arguments.text = subprocess.list2cmdline(args.run_arg)
         if dll_path:
             add_xmake_debugger_path(tree, namespace, dll_path)
         xml.register_namespace("", MSBUILD_NS)
         write_text(project, xml.tostring(tree.getroot(), encoding="unicode") + "\n")
-    return solution
+    return publish_solution(args, solution)
 
 
 def guid(name):
@@ -168,15 +233,16 @@ def bazel_project(args, selection, name, project_id, target, artifact, command, 
     if model.modules:
         values["EnableCppModules"] = "true"
     if runnable:
-        values.update(LocalDebuggerCommand=artifact, LocalDebuggerWorkingDirectory=args.working_dir or args.workspace,
+        selected_launch = args.launch_target is None or args.launch_target == target
+        directory = args.working_dir if selected_launch and args.working_dir else args.workspace
+        values.update(LocalDebuggerCommand=artifact, LocalDebuggerWorkingDirectory=directory,
                       DebuggerFlavor="WindowsLocalDebugger")
-        if args.run_arg:
+        if selected_launch and args.run_arg:
             values["LocalDebuggerCommandArguments"] = subprocess.list2cmdline(args.run_arg)
         dll_path = debugger_path([*map(Path, diagnostic.get("runtime_dirs", [])), *model.runtime_dirs, *args.dll_dir])
         environment = []
         if args.managed:
-            environment.extend((f"RUNFILES_MANIFEST_FILE={artifact}.runfiles_manifest",
-                                f"RUNFILES_DIR={artifact}.runfiles"))
+            environment.extend(f"{key}={value}" for key, value in bazel_runfiles_environment(artifact).items())
         if dll_path:
             environment.append(f"PATH={dll_path};{INHERITED_PATH}")
         if environment:
@@ -215,7 +281,7 @@ def bazel_solution(args):
         raise SetupError("Bazel export requires --configuration, --output-user-root and one or more --target labels.")
     selection = json.loads(args.configuration.read_text(encoding="utf-8"))
     label = solution_profile(args, selection)
-    output = args.output / "bazel" / label
+    output = solution_output(args, selection)
     command = [
         sys.executable, "-B", resource_root() / "scripts/bazel.py", "--offline", "--workspace", args.workspace,
         "--configuration", args.configuration, "--conan-dir", args.conan_dir,
@@ -282,7 +348,7 @@ def bazel_solution(args):
     lines.extend(["\tEndGlobalSection", "EndGlobal", ""])
     solution = output / "almond-bazel.sln"
     write_text(solution, "\n".join(lines))
-    return solution
+    return publish_solution(args, solution)
 
 
 def main():
@@ -300,12 +366,18 @@ def main():
     parser.add_argument("--managed", action="store_true")
     parser.add_argument("--working-dir", type=Path)
     parser.add_argument("--run-arg", action="append", default=[])
+    parser.add_argument("--launch-target")
+    parser.add_argument("--variant")
+    parser.add_argument("--solution-file", type=Path)
     args = parser.parse_args()
     for field in ("workspace", "conan_dir", "configuration", "output_user_root", "output"):
         value = getattr(args, field)
         if value is not None:
             setattr(args, field, value.resolve())
     try:
+        if args.variant and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.variant):
+            raise SetupError(f"Invalid solution variant: {args.variant}")
+        check_solution_export(args)
         print(xmake_solution(args) if args.backend == "xmake" else bazel_solution(args))
         return 0
     except (SetupError, OSError, ValueError, subprocess.SubprocessError) as error:

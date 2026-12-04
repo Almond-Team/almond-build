@@ -68,10 +68,10 @@ git push origin v0.1.0
 
 ## Первая сборка
 
-Выполните команды из каталога, где хотите создать тестовый проект. `--managed` включает генерацию нативных файлов из `almond.toml`. Добавьте `--also-backend bazel` для второго сборщика.
+Выполните команды из каталога, где хотите создать тестовый проект. `project init` по умолчанию создаёт `almond.toml` со `schema = 2` и генерирует из него файлы сборки. Добавьте `--also-backend bazel` для второго сборщика.
 
 ```powershell
-almond project init demo --managed --backend xmake --also-backend bazel --cppstd 20 --kind app
+almond project init demo --backend xmake --also-backend bazel --cppstd 20 --kind app
 Set-Location .\demo
 almond build run --backend xmake
 almond test run --backend bazel
@@ -82,13 +82,20 @@ almond test run --backend bazel
 Для отдельного проекта Bazel выполните следующий пример из родительского каталога.
 
 ```powershell
-almond project init demo-bazel --managed --backend bazel --cppstd 23 --kind app
+almond project init demo-bazel --backend bazel --cppstd 23 --kind app
 Set-Location .\demo-bazel
 almond build run
 almond test run
 ```
 
 Выберите C++20 или C++23 для любого сборщика. Для библиотеки передайте `--kind library` и используйте `almond build`. Команда `almond project info` показывает проект и пути к его lock-файлам. Из родительского каталога можно вызвать `almond --workspace .\demo build`. [Настройка управляемого проекта](managed-project.md)
+
+Скрипты, которым нужен прежний шаблон с редактируемыми `conanfile.py` и `xmake.lua`, должны передавать `--native`. `--managed` остаётся явным выбором генерации. Повторный `project init` без этих флагов продолжает подготовку в режиме, записанном в существующем манифесте.
+
+```powershell
+almond project init demo-native --native --backend xmake --cppstd 20 --kind library
+almond --workspace .\demo-native build
+```
 
 `almond env doctor` показывает обнаруженные компиляторы и SDK, а `almond env tools` — доступные сборочные инструменты. Передайте `--offline` для повторного запуска с заполненным локальным кешем. Для проекта Bazel заранее подготовьте кеш сборщика и кеш репозиториев для выбранного реестра.
 
@@ -105,6 +112,8 @@ almond project profile default clang-release
 ```
 
 Явно выбранный профиль имеет приоритет над `default_profile` проекта. Базовые профили называются `debug`, `release-debug-info` и `release`. В каждом можно задать компилятор, стандарт, режим и CRT. Host-профиль описывает целевой код, отдельный build-профиль описывает инструменты машины сборки. Пути к обоим профилям и фактическую конфигурацию показывает `project profile show --prepare`.
+
+В `schema = 2` стандартные профили получают `mode` из точного имени, если поле отсутствует. Явное значение имеет приоритет. Для произвольного имени укажите `--mode` при добавлении профиля. В `schema = 1` и нативном манифесте отсутствующий `mode` означает `debug` для любого имени. [Примеры профилей и переход между схемами](managed-project.md#инициализация-и-переход)
 
 ## Подключение существующего проекта
 
@@ -124,7 +133,7 @@ almond build --build-missing
 almond deps graph
 ```
 
-В управляемом проекте `deps add` записывает требование в `almond.toml` и добавляет совместимое разрешение в `conan.lock`. Для объявления связи с целью используйте `--target demo --component eigen3`. В проектах, созданных без `--managed`, команда работает с `almond-requires.json`. Если меняются уже закреплённые записи, CLI показывает кандидат для подтверждения. `--build-missing` позволяет собрать отсутствующие бинарники в выбранном профиле. [Привязки компонентов управляемого проекта](managed-project.md#зависимости-и-закрепления)
+В управляемом проекте `deps add` записывает требование в `almond.toml` и добавляет совместимое разрешение в `conan.lock`. Для объявления связи с целью используйте `--target demo --component eigen3`. В проектах, созданных с `--native`, команда работает с `almond-requires.json`. Если меняются уже закреплённые записи, CLI показывает кандидат для подтверждения. `--build-missing` позволяет собрать отсутствующие бинарники в выбранном профиле. [Привязки компонентов управляемого проекта](managed-project.md#зависимости-и-закрепления)
 
 Для обновления сначала просмотрите изменения версий, ревизий и доступности бинарников. После просмотра примените нужный кандидат по его `id`.
 
@@ -157,6 +166,26 @@ almond ide open visual-studio --profile debug
 
 Для Rider укажите `almond ide open rider`. Если `rider64.exe` отсутствует в `PATH`, передайте путь к нему через `--executable` или откройте файл `.sln`, путь к которому выводит `ide generate`. В управляемом проекте `--backend` и `--profile` выбирают решение, а `--working-dir` и повторяемый `--run-arg` задают рабочий каталог и аргументы Run и Debug. Скрипты решения используют сохранённые пути инструментов. Для прежних Xmake-проектов добавьте `xmake.exe` в окружение IDE.
 
+Чтобы использовать одни параметры запуска в терминале и IDE, добавьте в `almond.toml` проекта `demo` следующий раздел. Значение `target` берётся из имени таблицы `[targets.<имя>]`.
+
+```toml
+[launch.smoke]
+target = "demo"
+working_dir = "."
+args = ["--input", "sample with spaces.txt"]
+```
+
+```powershell
+almond project generate
+almond build run --launch smoke
+almond ide generate visual-studio --launch smoke
+almond ide open rider --launch smoke --solution-dir .
+```
+
+`--launch` требует управляемый манифест `schema = 2`. Для разового запуска используйте `--target` и аргументы после `--`, а для IDE также доступны `--working-dir` и `--run-arg`. Именованный запуск и эти разовые параметры используются в отдельных вызовах. [Поля конфигурации запуска](managed-project.md#именованные-конфигурации-запуска)
+
+`--solution-dir .` помещает `.sln` в корень, даже если CLI запущен через `--workspace` из родительского каталога. Для постоянного размещения добавьте `[ide]` с `solution_dir = "."` в управляемый манифест. Флаг переопределяет манифест. По умолчанию `.sln`, служебные проекты и скрипты находятся под `build/rider/`. При экспорте `.sln` в другое место связанные проекты остаются под `build/rider/`. [Решения Rider и Visual Studio](solutions.md)
+
 Проверенные конфигурации и результаты нативных запусков описаны в отчёте. [Квалификация Almond CLI](cli-qualification.md)
 
 ## Квалификация, измерения и поставка
@@ -174,7 +203,7 @@ almond ide open visual-studio --profile debug
 | Группа | Команды после `almond` |
 | --- | --- |
 | `env` | `doctor`, `tools`, `setup` |
-| `project` | `init [путь] [--managed] --cppstd {20,23} --backend {xmake,bazel} [--also-backend <сборщик>] --kind {app,library}`, `adopt [путь]`, `adopt --managed --manifest <файл> [--apply <id>]`, `adopt --managed --rollback <id>`, `generate [--check\|--restore-generated]`, `info`, `add-ignore [--check]`, `feature status`, `feature enable <graphify\|openspec\|agents>` |
+| `project` | `init [путь] [--native\|--managed] --cppstd {20,23} --backend {xmake,bazel} [--also-backend <сборщик>] --kind {app,library}`, `adopt [путь]`, `adopt --managed --manifest <файл> [--apply <id>]`, `adopt --managed --rollback <id>`, `generate [--check\|--restore-generated]`, `info`, `add-ignore [--check]`, `feature status`, `feature enable <graphify\|openspec\|agents>` |
 | `project profile` | `list`, `show <имя> [--prepare]`, `add <имя>`, `default <имя>` |
 | `deps` | `list`, `graph`, `check`, `sync [--build-missing]`, `add <reference>`, `remove <имя>`, `options show`, `options set <имя>=<значение>`, `update [имя] [--to <reference>] [--preview]` |
 | `deps catalog` | `catalog [--category <категория>] [--include-unverified]`, `catalog show <имя>` |
@@ -183,9 +212,9 @@ almond ide open visual-studio --profile debug
 | `deps remote` | `list`, `add <имя> <url>`, `login <имя>` |
 | `deps vendor` | `list`, `add <путь> [--import]`, `sync [имя]`, `update <имя> [--from <путь>] [--preview]` |
 | `deps editable` | `add <url> --conan-ref <reference> [--path <путь>]`, `status`, `sync [имя]`, `enable [имя]`, `disable [имя]`, `update <имя> --commit <sha> [--preview]` |
-| `build` | `build` или `build project`, `configure`, `targets`, `run [--target <цель>] -- <аргументы>`, `install [--prefix <путь>]`, `clean` |
+| `build` | `build` или `build project`, `configure`, `targets`, `run --launch <имя>` или `run [--target <цель>] -- <аргументы>`, `install [--prefix <путь>]`, `clean` |
 | `compile` | `project`, `database [--target <цель>]`, `trace [--target <цель>]`, `shaders [--source <файл>] [--target <цель>]`, `cache status` |
-| `ide` | `generate <rider\|visual-studio>`, `open <rider\|visual-studio>` |
+| `ide` | `generate <rider\|visual-studio>` и `open <rider\|visual-studio>` с `[--launch <имя>] [--solution-dir <каталог>]` |
 | `test` | `list`, `run [--filter <выражение>]`, `sanitize --kind <режим>`, `fuzz --target <цель> -- <аргументы>`, `coverage run [--binary <EXE>]`, `coverage report -- <аргументы>` |
 | `quality` | `format [--fix]`, `lint`, `analyze [--database <путь>]`, `docs [--config <файл>]` |
 | `perf bench` | `run`, `baseline <имя>`, `report`, `prepare-report`, `prepare`, `probe`, `publish`. Для вызова с параметрами можно использовать `--`, например `bench probe -- --host <url> --output <путь>`. |

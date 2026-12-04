@@ -2,6 +2,7 @@
 
 import argparse
 import copy
+import io
 import json
 import os
 import runpy
@@ -11,19 +12,23 @@ import sys
 import tomllib
 import xml.etree.ElementTree as xml
 from collections import defaultdict
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from verify_windows import ROOT, native_commands
 
 from almond_build.bazel_config import bazel_settings
+from almond_build.cli import main as almond_main
 from almond_build.configuration import configuration, discover_profile_environment, write_profiles
 from almond_build.conan_graph import Conan, profiles, run_logged
-from almond_build.managed_guard import INVENTORY
+from almond_build.managed_guard import INVENTORY, MODEL
 from almond_build.managed_model import load_model, parse_model, resolve_model
 from almond_build.project_builder import xmake_run
 from almond_build.project_config import Project
 from almond_build.project_dependencies import create_lock, project_conan
+from almond_build.project_launch import resolve_launch
 from almond_build.tools import DEFAULT_MANIFEST, bazelisk_mapping, cached_tool, read_manifest
 from almond_build.windows import SetupError, add_windows_arguments
 
@@ -32,10 +37,10 @@ FIXTURE = ROOT / "examples/qualification/managed-almond-math"
 REFERENCE = "almond-manifest-values/1.0"
 
 
-def fixture_copy(work):
+def fixture_copy(work, name="math"):
     work = work.resolve()
     work.mkdir(parents=True, exist_ok=False)
-    project = work / "math"
+    project = work / name
     shutil.copytree(FIXTURE, project)
     return project
 
@@ -135,6 +140,54 @@ def verify_documentation(args):
         if selected["targets"]["hello"]["kind"] != "executable" or selected["configuration"]["cppstd"] != 23:
             raise SetupError(f"Documented manifest did not select the C++23 program for {backend}.")
     print(f"Verified the documented managed manifest in {root}")
+
+
+def verify_profile_modes(args):
+    root = fixture_copy(args.work / "managed")
+    path = root / "almond.toml"
+    original = path.read_text(encoding="utf-8")
+    implicit = original.replace('[profiles.debug]\nmode = "debug"', "[profiles.debug]")
+    implicit = implicit.replace('[profiles.release]\nmode = "release"', "[profiles.release]")
+    implicit += "\n[profiles.release-debug-info]\n"
+
+    def listed(project, name):
+        return json.loads(almond(project, "project", "profile", "list").stdout)["profiles"][name]["mode"]
+
+    path.write_text(implicit, encoding="utf-8")
+    assert listed(root, "release") == "debug"
+    native = args.work / "native"
+    native.mkdir()
+    (native / "almond.toml").write_text(
+        '[project]\nname = "native"\nbackend = "xmake"\ndefault_profile = "release"\n[profiles.release]\n',
+        encoding="utf-8",
+    )
+    assert listed(native, "release") == "debug"
+
+    version_two = implicit.replace("schema = 1", "schema = 2", 1)
+    explicit = version_two.replace("[profiles.release]\n", '[profiles.release]\nmode = "debug"\n', 1)
+    path.write_text(explicit, encoding="utf-8")
+    assert listed(root, "release") == "debug"
+    path.write_text(version_two, encoding="utf-8")
+    almond(root, "project", "generate")
+    model = json.loads((root / MODEL).read_text(encoding="utf-8"))
+    assert model["schema"] == 2
+    for mode, build_type in (("debug", "Debug"), ("release", "Release"), ("release-debug-info", "RelWithDebInfo")):
+        assert listed(root, mode) == model["profiles"][mode]["mode"] == mode
+        for backend in ("xmake", "bazel"):
+            prepared = json.loads(almond(root, "project", "profile", "show", mode,
+                                         "--backend", backend, "--prepare").stdout)
+            host = Path(prepared["profiles"]["host"]).read_text(encoding="utf-8")
+            assert f"build_type={build_type}\n" in host
+
+    inventoried = (root / INVENTORY).read_bytes()
+    result = almond(root, "project", "profile", "add", "custom", check=False)
+    assert result.returncode and "profiles.custom.mode" in result.stderr
+    assert path.read_text(encoding="utf-8") == version_two
+    path.write_text(version_two + "\n[profiles.custom]\n", encoding="utf-8")
+    result = almond(root, "project", "generate", check=False)
+    assert result.returncode and "profiles.custom.mode" in result.stderr
+    assert (root / INVENTORY).read_bytes() == inventoried
+    print(f"Verified schema-specific modes and prepared host profiles in {root}")
 
 
 def verify_generation(args):
@@ -407,15 +460,24 @@ def verify_native_drift(args):
 
 
 def verify_migration(args):
-    root = fixture_copy(args.work / "adoption")
+    work = args.work.resolve()
+    root = fixture_copy(work / "adoption")
     (root / "almond.toml").unlink()
-    almond(root, "project", "init", "--backend", "xmake", "--cppstd", "20", "--kind", "app", "--offline")
+    almond(root, "project", "init", "--native", "--backend", "xmake", "--cppstd", "20", "--kind", "app", "--offline")
     names = ("almond.toml", "xmake.lua", "conanfile.py", "conan.lock", ".gitignore")
 
     def snapshot():
         return {name: (root / name).read_bytes() for name in names}
 
+    native_before = snapshot()
+    (root / "conan.lock").unlink()
+    almond(root, "project", "init", "--offline")
     prior = snapshot()
+    assert {key: value for key, value in prior.items() if key != "conan.lock"} == {
+        key: value for key, value in native_before.items() if key != "conan.lock"
+    }
+    assert almond(root, "project", "init", "--managed", "--offline", check=False).returncode
+    assert snapshot() == prior
     almond(root, "project", "adopt", "--backend", "xmake", "--offline")
     if snapshot() != prior:
         raise SetupError("Ordinary adoption rewrote native files.")
@@ -438,13 +500,30 @@ def verify_migration(args):
     if snapshot() != prior or (root / INVENTORY).exists():
         raise SetupError("Migration rollback did not restore the checkout.")
 
-    fresh = fixture_copy(args.work / "init").parent / "initialized"
-    fresh.mkdir()
-    almond(fresh, "project", "init", "--managed", "--backend", "xmake", "--cppstd", "23",
-           "--kind", "library", "--offline")
-    almond(fresh, "project", "generate", "--check")
-    if not (fresh / "conan.lock").is_file() or load_model(fresh)["project"]["cppstd"] != 23:
-        raise SetupError("Managed initialization did not create its configuration and lock.")
+    for schema in (1, 2):
+        fresh = work / f"managed-{schema}"
+        fresh.mkdir()
+        almond(fresh, "project", "init", "--backend", "xmake", "--cppstd", "23", "--kind", "library", "--offline")
+        path = fresh / "almond.toml"
+        if schema == 1:
+            path.write_text(path.read_text(encoding="utf-8").replace("schema = 2", "schema = 1", 1), encoding="utf-8")
+            almond(fresh, "project", "generate")
+        (fresh / "conan.lock").unlink()
+        manifest = path.read_bytes()
+        almond(fresh, "project", "init", "--offline")
+        almond(fresh, "project", "generate", "--check")
+        assert (fresh / "conan.lock").is_file() and path.read_bytes() == manifest
+        assert load_model(fresh)["schema"] == schema
+        assert almond(fresh, "project", "init", "--native", "--offline", check=False).returncode
+        assert path.read_bytes() == manifest
+
+    occupied = work / "occupied"
+    occupied.mkdir()
+    definition = occupied / "BUILD.bazel"
+    definition.write_bytes(b"# existing build definition\n")
+    result = almond(occupied, "project", "init", "--backend", "bazel", "--cppstd", "20", "--kind", "app", check=False)
+    assert result.returncode and "project adopt" in result.stderr
+    assert definition.read_bytes() == b"# existing build definition\n" and not (occupied / "almond.toml").exists()
     print(f"Verified managed init, legacy adoption, migration review, acceptance and rollback in {args.work}")
 
 
@@ -895,8 +974,8 @@ bindings = [{{ target = "cpp", component = "math" }}, {{ target = "c", component
     print(f"Verified native C and C++ consumers and shared + FFI runtime from the Xmake Conan package in {work}")
 
 
-def fixture_ide_workspace(args):
-    root = fixture_copy(args.work)
+def fixture_ide_workspace(args, *, named=False):
+    root = fixture_copy(args.work, "math workspace" if named else "math")
     work = root.parent
     windows = discover_profile_environment(args, read_manifest(DEFAULT_MANIFEST))
     project = Project.load(root)
@@ -909,12 +988,128 @@ def fixture_ide_workspace(args):
                         'when.options = { ffi = true }\n'
                         'sources = ["consumers/ide_probe.cpp"]\nresources = ["consumers/runtime.txt"]\ndeps = ["ffi"]\n',
                         encoding="utf-8")
+    if named:
+        configure_named_launches(root)
     seed_bazel(args, root)
     shutil.copyfile(args.bzlmod_lock.resolve(), root / "MODULE.bazel.lock")
     os.environ["ALMOND_BAZEL_OUTPUT_ROOT"] = str(work / "b")
     almond(root, "project", "generate")
     almond(root, "deps", "lock", "create", "--offline")
     return root
+
+
+def configure_named_launches(root):
+    manifest = root / "almond.toml"
+    current = manifest.read_text(encoding="utf-8").replace("schema = 1", "schema = 2", 1)
+    manifest.write_text(current + '\n[launch.smoke]\ntarget = "ide-probe"\nworking_dir = "run data"\n'
+                        'args = ["Almond Math", "\\\"quoted\\\"", "Ω", ""]\n'
+                        '\n[launch.exit-code]\ntarget = "ide-probe"\nargs = ["--exit-code"]\n'
+                        '\n[launch.minimal]\ntarget = "ide-probe"\n'
+                        '\n[launch.library]\ntarget = "math"\n'
+                        '\n[launch.missing-dir]\ntarget = "ide-probe"\nworking_dir = "absent"\n', encoding="utf-8")
+    directory = root / "run data"
+    directory.mkdir()
+    (directory / "working.txt").write_text("selected working directory\n", encoding="utf-8")
+
+
+def verify_launch_model(args):
+    root = fixture_copy(args.work)
+    manifest = root / "almond.toml"
+    with manifest.open("a", encoding="utf-8") as stream:
+        stream.write('\n[targets.ide-probe]\nkind = "executable"\nwhen.options = { ffi = true }\n'
+                     'sources = ["consumers/ide_probe.cpp"]\n')
+    configure_named_launches(root)
+    for backend in ("xmake", "bazel"):
+        project = Project.load(root, backend)
+        launch = resolve_launch(project, "release-ffi", "minimal")
+        assert launch.target == "ide-probe" and launch.directory == root and not launch.arguments
+        cases = (("unknown", "Unknown launch", (), "release-ffi"),
+                 ("smoke", "runnable target", (), "debug"),
+                 ("library", "runnable target", (), "release-ffi"),
+                 ("missing-dir", "does not exist", (), "release-ffi"),
+                 ("smoke", "cannot be combined", ("--target", "ide-probe"), "release-ffi"))
+        for name, message, manual, profile in cases:
+            flags = ("--profile", profile, "--backend", backend, "--launch", name, *manual)
+            for command in (("build", "run"), ("ide", "generate", "visual-studio")):
+                result = almond(root, *command, *flags, check=False)
+                assert result.returncode and message in result.stderr, result.stderr
+        assert not (root / "build").exists()
+    saved = manifest.read_text(encoding="utf-8")
+    manifest.write_text(saved.replace('working_dir = "run data"', 'working_dir = "../outside"'), encoding="utf-8")
+    result = almond(root, "build", "run", "--launch", "smoke", check=False)
+    assert result.returncode and "launch.smoke.working_dir" in result.stderr
+    print(f"Verified launch validation before preparation in {root}")
+
+
+def verify_named_ide(args):
+    root = fixture_ide_workspace(args, named=True)
+    work = root.parent
+    launch_file = root / "run data/ide-result.txt"
+    result = {}
+    for backend in ("xmake", "bazel"):
+        flags = ("--backend", backend, "--profile", "ide", "--offline")
+        launch_file.unlink(missing_ok=True)
+        almond(root, "build", "run", *flags, "--launch", "smoke")
+        assert launch_file.read_text(encoding="utf-8").strip() == "Almond Math 42"
+        assert almond(root, "build", "run", *flags, "--launch", "exit-code", check=False).returncode == 37
+        report = json.loads(almond(root, "ide", "generate", "visual-studio", *flags,
+                                   "--launch", "smoke", "--solution-dir", ".").stdout)
+        solution = Path(report["solution"])
+        assert solution.parent == root and report["target"] == "ide-probe"
+        projects = [line.split('"')[5] for line in solution.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("Project(") and ".vcxproj" in line]
+        assert len(projects) > 1 and "ide-probe" in projects[0]
+        for project in projects:
+            path = (root / project).resolve()
+            assert path.is_file() and path.is_relative_to(root / "build/rider")
+        result[backend] = {"solution": str(solution), "project": str(root / projects[0]),
+                           "working_directory": str(launch_file.parent), "args": ["Almond Math", '"quoted"', "Ω", ""]}
+    (work / "solutions.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(f"Verified launch arguments, working directory, exit code and exported projects in {work}")
+
+
+def verify_solution_exports(args):
+    root = fixture_ide_workspace(args, named=True)
+
+    def generate(*options):
+        report = almond(root, "ide", "generate", "visual-studio", "--offline", *options).stdout
+        return Path(json.loads(report)["solution"])
+
+    default = generate("--profile", "ide", "--backend", "xmake")
+    assert default.is_relative_to(root / "build/rider/xmake/ide")
+    manifest = root / "almond.toml"
+    with manifest.open("a", encoding="utf-8") as stream:
+        stream.write('\n[ide]\nsolution_dir = "solutions"\n')
+    almond(root, "project", "generate")
+    for backend in ("xmake", "bazel"):
+        flags = ("--backend", backend, "--profile", "ide", "--launch", "smoke")
+        by_manifest = generate(*flags)
+        assert by_manifest.parent == root / "solutions"
+        exported = generate(*flags, "--solution-dir", ".")
+        assert exported.parent == root and exported.name == by_manifest.name
+        original = exported.read_bytes()
+        assert generate(*flags, "--solution-dir", ".") == exported
+        assert exported.read_bytes() == original
+        another_launch = generate("--profile", "ide", "--backend", backend, "--launch", "exit-code", "--solution-dir", ".")
+        another_profile = generate("--profile", "release-ffi", "--backend", backend, "--launch", "smoke", "--solution-dir", ".")
+        assert len({exported, another_launch, another_profile}) == 3
+        assert exported.read_bytes() == original
+
+        output = io.StringIO()
+        with patch("almond_build.cli_ide.launch_ide") as launch_ide, redirect_stdout(output):
+            assert not almond_main(["--workspace", str(root), "ide", "open", "rider", "--offline", *flags,
+                                    "--solution-dir", "."])
+        assert Path(json.loads(output.getvalue())["solution"]) == exported
+        assert launch_ide.call_args.args[1] == exported
+
+        exported.write_text("user-owned solution\n", encoding="utf-8")
+        failure = almond(root, "ide", "generate", "visual-studio", "--offline", *flags,
+                         "--solution-dir", ".", check=False)
+        assert failure.returncode and "user file already exists" in failure.stderr, failure.stderr
+        assert exported.read_text(encoding="utf-8") == "user-owned solution\n"
+        failure = almond(root, "ide", "generate", "visual-studio", *flags, "--solution-dir", "..", check=False)
+        assert failure.returncode and "must stay inside the project" in failure.stderr, failure.stderr
+    print(f"Verified default, manifest and explicit solution paths, IDE handoff and collision checks in {root}")
 
 
 def verify_ide_workspace(args):
@@ -1059,11 +1254,11 @@ def verify_end_to_end(args):
 
 def verify_ide_launch(args):
     work = args.work.resolve(strict=True)
-    root = work / "math"
     solutions = json.loads((work / "solutions.json").read_text(encoding="utf-8"))
     windows = discover_profile_environment(args, read_manifest(DEFAULT_MANIFEST))
     msbuild = Path(windows["msvc"]["installation"]) / "MSBuild/Current/Bin/amd64/MSBuild.exe"
-    source = (root / "consumers/ide_probe.cpp").read_text(encoding="utf-8").splitlines()
+    project_root = Path(next(iter(solutions.values()))["working_directory"]).parent
+    source = (project_root / "consumers/ide_probe.cpp").read_text(encoding="utf-8").splitlines()
     line = next(number for number, text in enumerate(source, 1) if "const auto result" in text)
     for backend, row in solutions.items():
         mode = "releasedbg" if backend == "xmake" else "ide"
@@ -1076,7 +1271,7 @@ def verify_ide_launch(args):
                                       if key != "LocalDebuggerEnvironment"}, indent=2), encoding="utf-8")
         artifact = Path(settings["LocalDebuggerCommand"])
         cwd = Path(settings["LocalDebuggerWorkingDirectory"])
-        argv = ["Almond Math"]
+        argv = row.get("args", ["Almond Math"])
         if settings["LocalDebuggerCommandArguments"] != subprocess.list2cmdline(argv):
             raise SetupError(f"The {backend} solution lost the configured startup argument.")
         if cwd != Path(row["working_directory"]):
@@ -1158,7 +1353,8 @@ def main():
     parser.add_argument("--bzlmod-lock", type=Path)
     parser.add_argument("--packages-from", type=Path)
     parser.add_argument("--debugger", type=Path)
-    checks = {"sources": verify_sources, "model": verify_model, "docs": verify_documentation,
+    checks = {"sources": verify_sources, "model": verify_model, "profiles": verify_profile_modes,
+              "docs": verify_documentation,
               "generate": verify_generation, "recipe": verify_recipe, "xmake": verify_xmake,
               "bazel": verify_bazel, "bazel-drift": verify_bazel_drift, "native-drift": verify_native_drift,
               "migration": verify_migration,
@@ -1167,6 +1363,7 @@ def main():
               "bazel-extension": verify_bazel_extension, "packaging": verify_packaging,
               "package-consumers": verify_package_consumers, "ide-workspace": verify_ide_workspace,
               "matrix": verify_matrix, "end-to-end": verify_end_to_end,
+              "launch-model": verify_launch_model, "named-ide": verify_named_ide, "solution-exports": verify_solution_exports,
               "ide-launch": verify_ide_launch, "ide-regeneration": verify_ide_regeneration}
     parser.add_argument("--phase", choices=tuple(checks), default="sources")
     args = parser.parse_args()

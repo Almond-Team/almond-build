@@ -61,6 +61,17 @@ def input_path(value, workspace, execution_root):
     return path.resolve()
 
 
+def runfiles_directories(values, workspace, execution_root, output_base):
+    directories = []
+    for value in values:
+        path = Path(value)
+        if not path.is_absolute() and path.parts[0] == "external":
+            directories.append((output_base / path).resolve().parent)
+        else:
+            directories.append(input_path(value, workspace, execution_root).parent)
+    return tuple(dict.fromkeys(directories))
+
+
 def compile_source(flags, workspace, execution_root):
     inputs = [
         input_path(item, workspace, execution_root) for item in flags
@@ -142,13 +153,6 @@ def project_model(command, workspace, execution_root, output_base, target, direc
         '--starlark:expr=json.encode([file.path for file in providers(target)["DefaultInfo"].default_runfiles.files.to_list() '
         'if file.extension.lower() == "dll"])',
     ))
-    runtime_paths = []
-    for value in runfiles:
-        path = Path(value)
-        if not path.is_absolute() and path.parts[0] == "external":
-            runtime_paths.append((output_base / path).resolve().parent)
-        else:
-            runtime_paths.append(input_path(value, workspace, execution_root).parent)
-    runtime_dirs = tuple(dict.fromkeys(runtime_paths))
+    runtime_dirs = runfiles_directories(runfiles, workspace, execution_root, output_base)
     files = tuple(sorted(direct_files | compile_contexts.keys()))
     return ProjectModel(files, compile_contexts, common_context(direct_contexts), modules, runtime_dirs)

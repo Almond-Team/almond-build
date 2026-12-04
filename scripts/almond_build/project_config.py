@@ -11,7 +11,7 @@ from pathlib import Path
 from .configuration import MODES, configuration, discover_profile_environment, write_profiles, write_text
 from .instrumentation import DIAGNOSTIC_MODES
 from .managed_guard import verify_generated
-from .managed_model import parse_model, resolve_model
+from .managed_model import BASE_MODES, parse_model, resolve_model
 from .resources import resource_root
 from .tools import read_manifest
 from .windows import SetupError
@@ -23,7 +23,6 @@ KINDS = ("app", "library")
 COMPILERS = ("msvc", "clang-cl")
 RUNTIMES = ("dynamic", "static")
 PROFILE_MODES = (*MODES, *DIAGNOSTIC_MODES)
-BASE_MODES = ("debug", "release-debug-info", "release")
 PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
 
@@ -201,7 +200,9 @@ def add_profile(project, name, profile):
     if profile.runtime:
         lines.append(f'runtime = "{profile.runtime}"')
     updated = text.rstrip() + "\n\n" + "\n".join(lines) + "\n"
-    tomllib.loads(updated)
+    document = tomllib.loads(updated)
+    if project.manifest:
+        parse_model(project.root, document)
     write_text(path, updated)
 
 

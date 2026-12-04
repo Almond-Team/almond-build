@@ -1,12 +1,30 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <string_view>
 
 #include "almond_math_ffi.h"
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv)
+#else
 int main(int argc, char** argv)
+#endif
 {
-	if (argc != 2 || std::string(argv[1]) != "Almond Math")
+#ifdef _WIN32
+	const bool legacy = argc == 2 && std::wstring_view(argv[1]) == L"Almond Math";
+	const bool named = argc == 5 && std::wstring_view(argv[1]) == L"Almond Math" &&
+	                   std::wstring_view(argv[2]) == L"\"quoted\"" && std::wstring_view(argv[3]) == L"\u03A9" &&
+	                   std::wstring_view(argv[4]).empty();
+	if (argc == 2 && std::wstring_view(argv[1]) == L"--exit-code")
+	{
+		return 37;
+	}
+#else
+	const bool legacy = argc == 2 && std::string_view(argv[1]) == "Almond Math";
+	const bool named = false;
+#endif
+	if (!legacy && !named)
 	{
 		return 1;
 	}

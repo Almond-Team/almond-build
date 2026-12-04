@@ -13,14 +13,12 @@
 ```powershell
 almond project init demo --backend xmake --cppstd 20 --kind app
 Set-Location .\demo
-$tools = almond env setup --backend xmake --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw 'Almond toolchain setup failed' }
-$env:Path = "$(Split-Path -Parent $tools.tools.xmake.path);$env:Path"
 almond build run
 almond test run
+almond ide generate rider --solution-dir .
 ```
 
-`project init` создаёт исходники, конфигурацию, правила игнорирования и первый Conan lock. При выборе `--backend bazel` CLI также создаст `MODULE.bazel.lock`. [Примеры для обоих сборщиков, управление зависимостями и IDE](docs/cli.md)
+`project init` создаёт исходники, управляемый `almond.toml` со `schema = 2`, файлы сборки, правила игнорирования и первый Conan lock. При включённом Bazel появляется `MODULE.bazel.lock`. Для прежнего нативного шаблона используйте `--native`. Флаг `--solution-dir .` помещает `.sln` в корень `demo`. [Примеры для обоих сборщиков, управление зависимостями и IDE](docs/cli.md)
 
 ## Как устроена сборка
 

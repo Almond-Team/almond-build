@@ -7,7 +7,7 @@
 Этот пример определяет программу из `src/main.cpp`. Профиль `debug` используется по умолчанию, а `release` выбирает C++23. Проект разрешает оба сборщика и явно назначает Xmake для сборки при упаковке.
 
 ```toml
-schema = 1
+schema = 2
 
 [project]
 backends = ["xmake", "bazel"]
@@ -22,11 +22,11 @@ backend = "xmake"
 main_target = "hello"
 
 [profiles.debug]
-mode = "debug"
 
 [profiles.release]
-mode = "release"
 cppstd = 23
+
+[profiles.release-debug-info]
 
 [targets.hello]
 kind = "executable"
@@ -42,6 +42,7 @@ sources = ["src/*.cpp"]
 | `targets.*.when`, `targets.*.variants` | Условия `options`, `platforms`, `profiles` и `backends`. `when` включает цель, `variants` добавляет к ней исходники, исключения, ресурсы, include-пути, определения, флаги, системные библиотеки или связи `deps` и `public_deps`. |
 | `dependencies` | `host` и `build` задают Conan references. Записи `host` связывают компоненты с целями через `bindings`. Оба сборщика используют один граф для каждого контекста Conan. `options` задаёт scoped Conan-опции зависимостей. |
 | `extensions`, `bazel.modules` | Рукописные файлы подключаются по относительному пути, символу, стадии и области действия. `bazel.modules` описывает инфраструктурные Bzlmod-модули отдельно от Conan-пакетов. |
+| `launch`, `ide` | Именованные запуски и каталог для `.sln` в манифесте `schema = 2`. |
 
 Пути задаются относительно корня проекта через `/`. Правила и исходники остаются файлами проекта. Манифест владеет переносимой моделью, а сгенерированные точки входа считаются её результатом.
 
@@ -70,6 +71,30 @@ almond ide open rider --backend xmake --profile debug
 
 Для управляемого проекта решение находится под `build/rider/<сборщик>/<профиль>/`. Перегенерация обнаруживает добавленные цели с сохранением прежних идентификаторов и соседних пользовательских файлов проекта. `--working-dir` и повторяемый `--run-arg` задают параметры Run и Debug. Скрипты решения используют сохранённые пути Python, нативных инструментов и вывод профиля. Если манифест или lock изменился, повторите `almond ide generate` для того же сборщика и профиля.
 
+## Именованные конфигурации запуска
+
+В `schema = 2` можно добавить к минимальному манифесту такие таблицы. В примере рабочий каталог `input` должен существовать к моменту запуска. Поля `working_dir` и `args` можно опустить, чтобы использовать корень проекта и пустой список аргументов.
+
+```toml
+[launch.smoke]
+target = "hello"
+working_dir = "input"
+args = ["--input", "sample with spaces.txt"]
+
+[ide]
+solution_dir = "."
+```
+
+```powershell
+New-Item -ItemType Directory -Force input | Out-Null
+almond project generate
+almond build run --backend bazel --profile release --launch smoke
+almond ide generate visual-studio --backend bazel --profile release --launch smoke
+almond ide open rider --backend bazel --profile release --launch smoke
+```
+
+`target` должен обозначать исполняемую или тестовую цель, активную в выбранном профиле и сборщике. Аргументы передаются как отдельные строки. В решении выбранная цель идёт первой, остальные цели доступны для сборки. Разные запуски одной цели используют ту же подготовленную сборку. `--solution-dir <каталог>` переопределяет `[ide].solution_dir` для одного вызова. Любой из путей задаётся относительно корня проекта. [Размещение и нативные действия IDE](solutions.md)
+
 ## Зависимости и закрепления
 
 При инициализации `almond` создаёт `conan.lock` и, если включён Bazel, `MODULE.bazel.lock`. `deps add` записывает требование в `almond.toml`, обновляет управляемые файлы и расширяет Conan lock, когда уже закреплённые версии и ревизии совместимы. Укажите `--target`, чтобы связать Conan-пакет с конкретной целью, и `--visibility public`, чтобы включить его компонент в публичный интерфейс. Повторный вызов для другой компоненты добавляет привязку к тому же требованию.
@@ -87,7 +112,11 @@ almond deps lock apply $review.id
 
 ## Инициализация и переход
 
-`almond project init demo --managed --backend xmake --cppstd 23 --kind library` создаёт управляемый проект, начальные файлы и lock. Для выбора нескольких сборщиков используйте дополнительные `--also-backend`. Обычный `project adopt` сохраняет нативные определения.
+`almond project init demo --backend xmake --cppstd 23 --kind library` создаёт управляемый проект со `schema = 2`, начальные файлы и lock. Для выбора нескольких сборщиков используйте `--also-backend`. Флаг `--native` выбирает прежний шаблон, а обычный `project adopt` сохраняет нативные определения существующего проекта.
+
+В `schema = 2` можно опустить `mode` у `debug`, `release` и `release-debug-info`. Для других имён укажите режим явно, например `[profiles.release-ffi]` с `mode = "release"`. Явное поле имеет приоритет и для стандартного имени.
+
+Чтобы перейти со `schema = 1` на `schema = 2`, сначала выполните `almond project profile list` и выпишите фактические режимы. Без `mode` профиль `release` в `schema = 1` означает `debug`. Чтобы сохранить его поведение после перехода, запишите `mode = "debug"`. У произвольных профилей также запишите фактический режим, если поле отсутствует. Затем измените значение `schema`, выполните `almond project generate` и `almond project generate --check` и сверьте `project profile list` с исходным выводом.
 
 Для перехода существующего проекта подготовьте отдельный `candidate.toml`, а рукописные правила вынесите в файлы расширений. Предварительный просмотр показывает пути, переходящие под управление, и ID для подтверждения.
 

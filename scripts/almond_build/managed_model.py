@@ -6,6 +6,9 @@ from pathlib import Path, PurePosixPath
 
 
 BACKENDS = ("xmake", "bazel")
+MANIFEST_SCHEMA = 2
+MANIFEST_SCHEMAS = (1, MANIFEST_SCHEMA)
+BASE_MODES = ("debug", "release-debug-info", "release")
 ARTIFACTS = ("header-only", "static", "shared", "library", "executable", "test")
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_.-]*\Z")
 REFERENCE = re.compile(r"[a-z0-9][a-z0-9_+.-]*/[^\r\n/]+(?:@[^\r\n/]+/[^\r\n/]+)?\Z")
@@ -57,6 +60,14 @@ def choice(value, options, field):
     return value
 
 
+def default_profile_mode(schema, name):
+    if schema != 2:
+        return "debug"
+    if name in BASE_MODES:
+        return name
+    fail(f"profiles.{name}.mode", "custom profiles must declare a mode")
+
+
 def relative(value, field, patterns=False):
     value = text(value, field)
     if any(part in {"", ".", ".."} for part in value.split("/")) or any(char in value for char in '\\:<>"|'):
@@ -64,6 +75,10 @@ def relative(value, field, patterns=False):
     if not patterns and any(char in value for char in "*?[]"):
         fail(field, f"{value!r} must be a concrete path")
     return value
+
+
+def project_relative_directory(value, field):
+    return "." if value == "." else relative(value, field)
 
 
 def option_value(value, option, field):
@@ -229,17 +244,17 @@ def extensions(root, rows, model):
 
 def parse_model(root, data):
     root = root.resolve()
-    table(data, "almond.toml", ("schema", "project", "package", "profiles", "options", "targets",
-                              "dependencies", "extensions", "bazel"))
-    if type(data.get("schema")) is not int or data["schema"] != 1:
-        fail("schema", "expected managed manifest schema 1")
+    table(data, "almond.toml")
+    schema = choice(data.get("schema"), MANIFEST_SCHEMAS, "schema")
+    fields = ("schema", "project", "package", "profiles", "options", "targets", "dependencies", "extensions", "bazel")
+    table(data, "almond.toml", (*fields, "launch", "ide") if schema == MANIFEST_SCHEMA else fields)
     project = table(data.get("project"), "project", ("backends", "backend", "cppstd", "default_profile"))
     backends = strings(project.get("backends", []), "project.backends")
     if not backends:
         fail("project.backends", "enable at least one backend")
     for backend in backends:
         choice(backend, BACKENDS, "project.backends")
-    model = {"schema": 1, "project": {
+    model = {"schema": schema, "project": {
         "backends": backends, "backend": choice(project.get("backend", backends[0]), backends, "project.backend"),
         "cppstd": choice(project.get("cppstd", 20), (20, 23), "project.cppstd"),
         "default_profile": project.get("default_profile", "debug"),
@@ -257,10 +272,11 @@ def parse_model(root, data):
         field = f"profiles.{key}"
         identifier(key, field)
         table(row, field, ("compiler", "cppstd", "mode", "runtime", "platform", "arch", "options"))
+        mode = text(row["mode"], f"{field}.mode") if "mode" in row else default_profile_mode(schema, key)
         model["profiles"][key] = {
             "compiler": text(row.get("compiler", "msvc"), f"{field}.compiler"),
             "cppstd": choice(row.get("cppstd", model["project"]["cppstd"]), (20, 23), f"{field}.cppstd"),
-            "mode": text(row.get("mode", "debug"), f"{field}.mode"),
+            "mode": mode,
             "runtime": choice(row.get("runtime"), (None, "dynamic", "static"), f"{field}.runtime"),
             "platform": choice(row.get("platform", "windows"), ("windows", "linux", "macos"), f"{field}.platform"),
             "arch": text(row.get("arch", "x86_64"), f"{field}.arch"),
@@ -298,10 +314,31 @@ def parse_model(root, data):
     bazel = table(data.get("bazel", {}), "bazel", ("modules",))
     model["bazel"] = {"modules": {identifier(key, "bazel.modules"): text(version, f"bazel.modules.{key}") for
                                   key, version in table(bazel.get("modules", {}), "bazel.modules").items()}}
+    if schema == MANIFEST_SCHEMA:
+        model["launch"] = launch_definitions(data.get("launch", {}), model["targets"])
+        ide = table(data.get("ide", {}), "ide", ("solution_dir",))
+        if "solution_dir" in ide:
+            model["ide"] = {"solution_dir": project_relative_directory(ide["solution_dir"], "ide.solution_dir")}
     for profile in model["profiles"]:
         for backend in backends:
             resolve_model(model, profile, backend)
     return model
+
+
+def launch_definitions(rows, targets):
+    launches = {}
+    for key, row in table(rows, "launch").items():
+        field = f"launch.{key}"
+        identifier(key, field)
+        table(row, field, ("target", "working_dir", "args"))
+        target = choice(row.get("target"), targets, f"{field}.target")
+        directory = project_relative_directory(row.get("working_dir", "."), f"{field}.working_dir")
+        arguments = array(row.get("args", []), f"{field}.args")
+        for index, value in enumerate(arguments):
+            if not isinstance(value, str) or any(char in value for char in "\0\r\n"):
+                fail(f"{field}.args[{index}]", "expected a single-line string")
+        launches[key] = {"target": target, "working_dir": directory, "args": arguments}
+    return launches
 
 
 def load_model(root):

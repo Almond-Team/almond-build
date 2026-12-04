@@ -6,7 +6,7 @@
 
 - Start with `README.md` and the relevant guide under `docs/`. OpenSpec proposals and specifications live under `openspec/`.
 - The Python package in `scripts/almond_build/` exposes the `almond` command. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `templates/`.
-- `almond project init` scaffolds a project. `almond project adopt` registers existing native definitions. Use `--managed` to opt into an `almond.toml` that owns generated Conan, Xmake, and Bazel definitions. Review the migration plan before applying it. See `docs/cli.md`, `docs/cli-adopt.md`, and `docs/managed-project.md`.
+- `almond project init` scaffolds a managed project with schema 2. Use `--native` for the native templates. `almond project adopt` registers existing native definitions. Review the explicit managed migration before applying it. See `docs/cli.md`, `docs/cli-adopt.md`, and `docs/managed-project.md`.
 
 ## Toolchain
 
@@ -36,7 +36,7 @@
 
 ## Local output
 
-- Put Conan-generated metadata and environment scripts under `build/conan/` and generated Rider solutions under `build/rider/`. Use separate output directories for incompatible build configurations.
+- Put Conan-generated metadata and environment scripts under `build/conan/`. Generate IDE projects and helper scripts under `build/rider/`. An explicit solution directory controls the exported `.sln`. Use separate output directories for incompatible build configurations.
 - Track recipes, shared profiles, build definitions, `almond.toml`, and lockfiles used for reproducibility. For managed projects, track `.almond/generated.json` and the files it owns. Keep prepared build outputs and personal IDE settings local. Shared Rider settings may be tracked.
 
 ## Graphify

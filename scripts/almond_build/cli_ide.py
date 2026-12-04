@@ -1,5 +1,7 @@
 """Export and open the current build profile as a Windows solution."""
 
+import hashlib
+import json
 import shutil
 import subprocess
 import sys
@@ -9,6 +11,7 @@ from .cli_project import emit
 from .conan_graph import run_logged
 from .project_builder import bazel_invocation, bazel_run, install_dependencies, managed_selection, native_target, xmake_run
 from .project_config import BACKENDS, Project
+from .project_launch import project_directory, resolve_launch
 from .resources import resource_root
 from .windows import SetupError
 
@@ -23,6 +26,8 @@ def register(commands):
         command.add_argument("--dll-dir", type=Path, action="append", default=[])
         command.add_argument("--working-dir", type=Path, help="Working directory for Run and Debug")
         command.add_argument("--run-arg", action="append", default=[], help="One argument for Run and Debug")
+        command.add_argument("--launch", help="Named launch from almond.toml")
+        command.add_argument("--solution-dir", type=Path, help="Directory for the .sln, relative to the project")
         command.add_argument("--profile")
         command.add_argument("--backend", choices=BACKENDS)
         command.add_argument("--offline", action="store_true")
@@ -35,6 +40,12 @@ def register(commands):
 def ide_command(args):
     project = Project.load(args.workspace, args.backend)
     name, _ = project.profile(args.profile)
+    launch = resolve_launch(project, name, args.launch, manual=bool(args.target or args.working_dir or args.run_arg))
+    directory = args.solution_dir or (project.manifest or {}).get("ide", {}).get("solution_dir")
+    if directory is not None:
+        directory = project_directory(project, directory, "solution directory")
+        if directory.exists() and not directory.is_dir():
+            raise SetupError(f"Solution directory is not a directory: {directory}")
     prepared = project.prepare(name)
     selection = prepared["configuration"]
     metadata = install_dependencies(project, prepared, offline=args.offline, build_missing=args.build_missing)
@@ -44,12 +55,20 @@ def ide_command(args):
                  "--almond-profile", name, "--almond-key", selection["key"]]
     if project.manifest:
         arguments.append("--managed")
-    if args.working_dir is not None:
-        directory = (project.root / args.working_dir).resolve()
-        if not directory.is_dir():
-            raise SetupError(f"IDE working directory does not exist: {directory}")
-        arguments.extend(("--working-dir", directory))
-    for argument in args.run_arg:
+    if directory is not None or launch:
+        variant = solution_variant(project, name, launch)
+        arguments.extend(("--variant", variant))
+        if directory is not None:
+            arguments.extend(("--solution-file", directory / f"{project.root.name}-{variant}.sln"))
+    if launch:
+        arguments.extend(("--launch-target", native_target(project, prepared, launch.target)))
+    working_directory = launch.directory if launch else args.working_dir
+    if working_directory is not None:
+        working_directory = (project.root / working_directory).resolve()
+        if not working_directory.is_dir():
+            raise SetupError(f"IDE working directory does not exist: {working_directory}")
+        arguments.extend(("--working-dir", working_directory))
+    for argument in launch.arguments if launch else args.run_arg:
         arguments.append(f"--run-arg={argument}")
     for directory in args.dll_dir:
         arguments.extend(("--dll-dir", directory))
@@ -78,9 +97,21 @@ def ide_command(args):
     solution = Path(result.stdout.strip().splitlines()[-1])
     if not solution.is_file():
         raise SetupError(f"The generator did not produce the reported solution: {solution}")
-    emit({"solution": solution, "profile": name, "backend": project.backend})
+    report = {"solution": solution, "profile": name, "backend": project.backend}
+    if launch:
+        report.update(launch=launch.name, target=launch.target)
+    emit(report)
     if args.action == "open":
         launch_ide(args.ide, solution, selection, args.executable)
+
+
+def solution_variant(project, profile, launch):
+    identity = (project.backend, profile, launch.name if launch else None)
+    digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:10]
+    parts = [project.backend, profile]
+    if launch:
+        parts.append(launch.name)
+    return "-".join((*parts, digest))
 
 
 def launch_ide(ide, solution, selection, executable=None):

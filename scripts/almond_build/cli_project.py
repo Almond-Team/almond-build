@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .managed_generate import generate
 from .managed_migration import migrate, rollback
+from .managed_model import BASE_MODES, MANIFEST_SCHEMA, default_profile_mode
 from .project_builder import ensure_bzlmod_lock
 from .project_config import (
     BACKENDS, COMPILERS, CONFIG_NAME, KINDS, PROFILE_MODES, RUNTIMES, STANDARDS, Profile, Project,
@@ -24,12 +25,16 @@ def register(commands):
     init.add_argument("path", nargs="?", type=Path)
     init.add_argument("--backend", choices=BACKENDS)
     init.add_argument("--also-backend", choices=BACKENDS, action="append", default=[])
-    init.add_argument("--managed", action="store_true", help="Generate build definitions from almond.toml")
+    init_mode = init.add_mutually_exclusive_group()
+    init_mode.add_argument("--managed", dest="managed", action="store_true",
+                           help="Generate build definitions from almond.toml (default for new projects)")
+    init_mode.add_argument("--native", dest="managed", action="store_false",
+                           help="Use the original templates for native build definitions")
     init.add_argument("--cppstd", choices=STANDARDS, type=int)
     init.add_argument("--kind", choices=KINDS)
     init.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[])
     init.add_argument("--offline", action="store_true")
-    init.set_defaults(handler=init_command)
+    init.set_defaults(handler=init_command, managed=None)
     adopt = actions.add_parser("adopt", help="Connect existing Conan and build files")
     adopt.add_argument("path", nargs="?", type=Path)
     adopt.add_argument("--backend", choices=BACKENDS)
@@ -73,7 +78,8 @@ def register(commands):
     add.add_argument("name")
     add.add_argument("--compiler", choices=COMPILERS, default="msvc")
     add.add_argument("--cppstd", type=int, choices=STANDARDS)
-    add.add_argument("--mode", choices=PROFILE_MODES, default="debug")
+    add.add_argument("--mode", choices=PROFILE_MODES,
+                     help="Build mode (inferred from a standard profile name in schema 2)")
     add.add_argument("--runtime", choices=RUNTIMES)
     default = profiles.add_parser("default", help="Select the default profile")
     default.add_argument("name")
@@ -97,7 +103,7 @@ def managed_template(root, name, backend, backends, cppstd, kind):
     source = f"src/{name}.cpp" if library else "src/main.cpp"
     target_kind = "static" if library else "executable"
     lines = [
-        "schema = 1", "", "[project]", f"backends = {quote(backends)}", f"backend = {quote(backend)}",
+        f"schema = {MANIFEST_SCHEMA}", "", "[project]", f"backends = {quote(backends)}", f"backend = {quote(backend)}",
         f"cppstd = {cppstd}", 'default_profile = "debug"', "", "[package]", f"name = {quote(name)}",
         'version = "0.1.0"', f"backend = {quote(backend)}", f"main_target = {quote(name)}",
         "", f"[targets.{quote(name)}]", f"kind = {quote(target_kind)}", f"sources = [{quote(source)}]",
@@ -106,29 +112,35 @@ def managed_template(root, name, backend, backends, cppstd, kind):
         lines += [f"headers = [{quote(f'include/{name}.hpp')}]", 'public_includes = ["include"]']
     else:
         lines += ["", f"[targets.{quote(name + '-smoke')}]", 'kind = "test"', f"sources = [{quote(source)}]"]
-    for mode in ("debug", "release-debug-info", "release"):
-        lines += ["", f"[profiles.{mode}]", f"mode = {quote(mode)}"]
+    for mode in BASE_MODES:
+        lines += ["", f"[profiles.{mode}]"]
     values = {"PROJECT_NAME": name, "IDENTIFIER": name.replace("-", "_").replace(".", "_")}
-    write_new(root / CONFIG_NAME, "\n".join(lines) + "\n")
     write_new(root / source, render("library.cpp" if library else "main.cpp", values))
     if library:
         write_new(root / f"include/{name}.hpp", render("library.hpp", values))
+    write_new(root / CONFIG_NAME, "\n".join(lines) + "\n")
     return Project.load(root)
 
 
 def init_command(args):
     base = args.workspace or Path.cwd()
     root = (base / (args.path or Path("."))).resolve()
-    if args.also_backend and not args.managed:
-        raise SetupError("--also-backend requires --managed.")
+    if args.also_backend and args.managed is False:
+        raise SetupError("--also-backend is only available for managed projects.")
     if (root / CONFIG_NAME).is_file():
         project = Project.load(root)
+        if project.manifest and args.managed is False:
+            raise SetupError("This project is managed. Omit --native to resume initialization.")
+        if not project.manifest and (args.managed or args.also_backend):
+            raise SetupError("This project uses a native manifest. Review a transition with project adopt --managed.")
         for name in ("backend", "cppstd", "kind"):
             chosen = getattr(args, name)
             if chosen is not None and chosen != getattr(project, name):
                 raise SetupError(f"{root} already declares {name}={getattr(project, name)}.")
     else:
-        if any((root / file).exists() for file in ("conanfile.py", "conanfile.txt", "xmake.lua", "MODULE.bazel")):
+        native_files = ("conanfile.py", "conanfile.txt", "xmake.lua", "MODULE.bazel", "BUILD.bazel", "BUILD",
+                        "WORKSPACE", "WORKSPACE.bazel", ".almond/generated.json")
+        if any((root / file).exists() or (root / file).is_symlink() for file in native_files):
             raise SetupError(f"{root} already contains a build project. Run almond project adopt.")
         name = root.name.lower()
         if not name or not name[0].isalnum() or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789-._" for char in name):
@@ -136,7 +148,7 @@ def init_command(args):
         backend = choose(args.backend, "Build backend", BACKENDS)
         cppstd = choose(args.cppstd, "C++ standard", STANDARDS)
         kind = choose(args.kind, "Project type", KINDS)
-        if args.managed:
+        if args.managed is not False:
             project = managed_template(root, name, backend, list(dict.fromkeys([backend, *args.also_backend])),
                                        cppstd, kind)
         else:
@@ -147,8 +159,6 @@ def init_command(args):
         generate(root)
         finish_initialization(project, args)
         return
-    if args.managed:
-        raise SetupError("This project uses a legacy manifest. Review a transition with project adopt --managed.")
     reference = export_integration(project)
     scaffold(project, reference)
     finish_initialization(enable_managed_requirements(project), args)
@@ -234,7 +244,9 @@ def profile_command(args):
             report.update(project.prepare(name, args))
         emit(report)
     elif args.operation == "add":
-        profile = Profile(args.compiler, args.cppstd or project.cppstd, args.mode, args.runtime)
+        schema = project.manifest["schema"] if project.manifest else None
+        mode = args.mode or default_profile_mode(schema, args.name)
+        profile = Profile(args.compiler, args.cppstd or project.cppstd, mode, args.runtime)
         add_profile(project, args.name, profile)
         if project.manifest:
             generate(project.root)

@@ -106,7 +106,7 @@ def install_output(project, prepared):
     return project.root / "build/conan" / project.backend / digest
 
 
-def xmake_run(project, metadata, operation, arguments=()):
+def xmake_run(project, metadata, operation, arguments=(), *, log=True):
     data, environment = xmake_environment(metadata)
     executable = xmake_executable(environment)
     if operation == "f":
@@ -119,7 +119,7 @@ def xmake_run(project, metadata, operation, arguments=()):
         }
         arguments = ("-y", *(f"--{name}={value}" for name, value in options.items()), *arguments)
     return run_logged([executable, operation, "-P", project.root, *arguments],
-                      metadata / f"xmake-{operation}.log", cwd=project.root, env=environment)
+                      metadata / f"xmake-{operation}.log" if log else None, cwd=project.root, env=environment)
 
 
 def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_root=None, tool_cache=None):

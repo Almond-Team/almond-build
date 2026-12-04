@@ -7,18 +7,22 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "almond-cli-fixture"
 
 
-def call(command, directory, environment, log):
+def call(command, directory, environment, log, *, expect_failure=False):
     result = subprocess.run(
         [str(argument) for argument in command],
         cwd=directory, env=environment, capture_output=True, encoding="utf-8", errors="replace", timeout=900,
     )
     log.write_text(result.stdout + result.stderr, encoding="utf-8")
+    if expect_failure:
+        assert result.returncode, f"Expected a failure. Log: {log}"
+        return result.stderr
     if result.returncode:
         raise RuntimeError(f"{command[0]} exited with {result.returncode}. Log: {log}\n{result.stderr[-3000:]}")
     return result.stdout
@@ -80,12 +84,17 @@ def verify(args):
     command("init", "project", "init", "--backend", args.backend, "--cppstd", str(args.cppstd), "--kind", "app",
             *offline)
     initial = snapshot(project)
+    configuration = tomllib.loads((project / "almond.toml").read_text(encoding="utf-8"))
+    assert configuration["schema"] == 2 and configuration["project"]["cppstd"] == args.cppstd
+    assert set(configuration["profiles"]) == {"debug", "release", "release-debug-info"}
+    assert all("mode" not in profile for profile in configuration["profiles"].values())
     assert "conan.lock" in initial
     assert ("MODULE.bazel.lock" in initial) == (args.backend == "bazel")
     for version, value in (("1.0", 42), ("2.0", 43)):
         producer = write_package(work, version, value)
         call([*conan, "export", producer, "--no-remote"], project, conan_environment, logs / f"export-{version}.log")
-    command("add", "deps", "add", f"{PACKAGE}/1.0", *offline)
+    command("add", "deps", "add", f"{PACKAGE}/1.0", "--target", "consumer", *offline)
+    command("bind-smoke", "deps", "add", f"{PACKAGE}/1.0", "--target", "consumer-smoke", *offline)
     first = snapshot(project)
     assert first["conan.lock"] != initial["conan.lock"]
     source = project / "src/main.cpp"
@@ -109,6 +118,44 @@ def verify(args):
     print(f"{args.backend} C++{args.cppstd}: verified init, add, build, test and reviewed update in {project}")
 
 
+def verify_initialization(args):
+    work = args.work.resolve()
+    work.mkdir(parents=True, exist_ok=False)
+    environment = {**os.environ, "PYTHONUTF8": "1", "PYTHONPATH": str(ROOT / "scripts")}
+    cli = [args.almond.resolve()] if args.almond else [sys.executable, "-B", "-m", "almond_build.cli"]
+    offline = ["--offline"] if args.offline else []
+
+    def init(name, *arguments, expect_failure=False):
+        return call([*cli, "--workspace", work, "project", "init", name, *arguments, *offline],
+                    work, environment, work / f"{name}.log", expect_failure=expect_failure)
+
+    for name, mode, kind, backend, extra in (
+        ("default-app", (), "app", args.backend, ()),
+        ("native-library", ("--native",), "library", args.backend, ()),
+        ("managed-library", ("--managed",), "library", "xmake", ("--also-backend", "bazel")),
+    ):
+        root = work / name
+        if args.bazelrc:
+            root.mkdir()
+            shutil.copyfile(args.bazelrc, root / ".bazelrc")
+        init(name, "--kind", kind, "--backend", backend, "--cppstd", str(args.cppstd), *mode, *extra)
+        document = tomllib.loads((root / "almond.toml").read_text(encoding="utf-8"))
+        managed = mode != ("--native",)
+        assert document.get("schema") == (2 if managed else None)
+        assert document["project"]["cppstd"] == args.cppstd
+        assert (root / ".almond/generated.json").is_file() == managed
+        assert (root / "conanfile.py").is_file() and (root / "conan.lock").is_file()
+        assert (root / "MODULE.bazel.lock").is_file() == (backend == "bazel" or bool(extra))
+        assert (root / "xmake.lua").is_file() == (backend == "xmake")
+        if kind == "library":
+            assert (root / f"include/{name}.hpp").is_file()
+    for name, flags in (("double-mode", ("--native", "--managed")),
+                        ("native-extra", ("--native", "--also-backend", "bazel"))):
+        init(name, *flags, expect_failure=True)
+        assert not (work / name).exists()
+    print(f"Verified initialization modes, templates and first locks in {work}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True, help="Fresh isolated directory for the example")
@@ -117,7 +164,9 @@ def main():
     parser.add_argument("--almond", type=Path, help="Installed CLI to verify instead of the source tree")
     parser.add_argument("--bazelrc", type=Path, help="Optional Bazel repository configuration for the fixture")
     parser.add_argument("--offline", action="store_true")
-    verify(parser.parse_args())
+    parser.add_argument("--init-only", action="store_true", help="Verify initialization modes and their first locks")
+    args = parser.parse_args()
+    (verify_initialization if args.init_only else verify)(args)
 
 
 if __name__ == "__main__":
