@@ -30,7 +30,7 @@ jobs:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
           FRAMEWORK: ${{ matrix.framework }}
         run: |
-          python -B tests/verify_optional.py --work build/q/optional --profile-dir "$env:PROFILE" `
+          python -B tests/qualification/verify_optional.py --work build/q/optional --profile-dir "$env:PROFILE" `
             --probe $env:FRAMEWORK
       - uses: actions/upload-artifact@v7
         if: always()

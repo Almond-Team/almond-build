@@ -5,12 +5,12 @@
 ## Repository entry points
 
 - Start with `README.md` and the relevant guide under `docs/`. OpenSpec proposals and specifications live under `openspec/`.
-- The Python package in `scripts/almond_build/` exposes the `almond` command. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `templates/`.
-- `almond project init` scaffolds a managed project with schema 2. Use `--native` for the native templates. `almond project adopt` registers existing native definitions. Review the explicit managed migration before applying it. See `docs/cli.md`, `docs/cli-adopt.md`, and `docs/managed-project.md`.
+- The Python package in `src/almond_build/` exposes the `almond` command. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `resources/templates/`.
+- `almond project init` scaffolds a managed project with schema 2. Use `--native` for the native templates. `almond project adopt` registers existing native definitions. Review the explicit managed migration before applying it. See `docs/guides/cli.md`, `docs/guides/cli-adopt.md`, and `docs/guides/managed-project.md`.
 
 ## Toolchain
 
-- Use C++20 as the baseline. Preserve the C++23 mode for consumers and qualify changes to it separately. Target Windows 10 and 11 first, with MSVC as the primary compiler and clang-cl as a separately configured alternative. Preserve Linux portability in shared interfaces. Resolve Windows tool versions from `config/windows-tools.json`.
+- Use C++20 as the baseline. Preserve the C++23 mode for consumers and qualify changes to it separately. Target Windows 10 and 11 first, with MSVC as the primary compiler and clang-cl as a separately configured alternative. Preserve Linux portability in shared interfaces. Resolve Windows tool versions from `resources/config/windows-tools.json`.
 - Use Xmake to build Almond Math targets. In projects with native definitions, keep Xmake source lists, target rules, and build actions in `xmake.lua`. In managed projects, declare portable targets in `almond.toml` and keep handwritten rules in the registered extension files.
 - Use Conan 2 for C++ dependency resolution, profiles, and packaging. A consumer recipe defines the dependency graph for each final build and provides resolved metadata to Xmake.
 - Use Bazel through Bazelisk for experiments and future Almond Library build coordination. Bazel's build rules may use Bzlmod. C++ libraries supplied by Conan must use the same Conan resolution in both build systems.
@@ -25,14 +25,14 @@
 
 ## Formatting and verification
 
-- Use the pinned clang-format with `quality/.clang-format` for C++ sources, headers, and module interfaces in examples and tests. The style uses 4-column tab indentation and a 120-column limit. Keep the formatter's configuration as the source for exact rules.
+- Use the pinned clang-format with `resources/quality/.clang-format` for C++ sources, headers, and module interfaces in examples and tests. The style uses 4-column tab indentation and a 120-column limit. Keep the formatter's configuration as the source for exact rules.
 - Keep headers self-contained and include what they use directly. The formatter groups angle-bracket includes before quoted includes. Preserve macro definitions and preprocessor boundaries that configure headers, and compile affected fixtures when changing include order.
-- Run checks on standalone fixtures from `examples/qualification/` or copies under `build/`. Choose the relevant `tests/verify_*.py` or `scripts/quality.py` entry point. Use `tests/verify_cli.py` for CLI workflow changes. Record the toolchain and the operations actually verified.
+- Run checks on standalone fixtures from `examples/qualification/` or copies under `build/`. Choose the relevant `tests/verify_*.py` or `scripts/quality.py` entry point. Use `tests/qualification/verify_cli.py` for CLI workflow changes. Record the toolchain and the operations actually verified.
 
 ## Release
 
 - The Python CLI version comes from `[project].version` in `pyproject.toml`. A CLI release tag must match `v<version>`. The release workflow installs the built wheel in a clean venv before attaching it to GitHub Releases. The Conan integration recipe carries its own version.
-- Preserve attribution and the license files packaged with the wheel. See `LICENSE`, `NOTICE`, `LICENSES/`, and `docs/licensing.md`.
+- Preserve attribution and the license files packaged with the wheel. See `LICENSE`, `NOTICE`, `LICENSES/`, and `docs/reference/licensing.md`.
 
 ## Local output
 

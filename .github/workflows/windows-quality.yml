@@ -42,7 +42,7 @@ jobs:
           $options = @()
           if ($env:COMPILER -eq 'clang-cl') { $options += '--analyze' }
           if ($env:COMPILER -eq 'msvc' -and $env:CPPSTD -eq '20') { $options += '--prove-regression' }
-          python -B tests/verify_testing.py --work build/q/t --profile-dir "$env:PROFILE" @options
+          python -B tests/qualification/verify_testing.py --work build/q/t --profile-dir "$env:PROFILE" @options
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -63,17 +63,22 @@ jobs:
           mode: debug
       - name: Prepare pinned documentation and lint tools
         id: prepare
-        run: python -B scripts/quality.py prepare
+        run: python -B tools/quality.py prepare
+      - name: Run Python unit tests
+        run: |
+          python tools/setup_dev.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./.venv/Scripts/python.exe -B -m unittest discover -s tests/unit -p 'test_*.py'
       - name: Check C++ and module formatting
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: python -B scripts/quality.py format --work build/q/fmt --offline --probe
+        run: python -B tools/quality.py format --work build/q/fmt --offline --probe
       - name: Check Starlark, Lua, and Python build sources
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: python -B scripts/quality.py lint --work build/q/lint --offline --probe
+        run: python -B tools/quality.py lint --work build/q/lint --offline --probe
       - name: Build Doxygen API documentation and check links
         id: docs
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: python -B scripts/quality.py docs --work build/q/docs --offline --probe
+        run: python -B tools/quality.py docs --work build/q/docs --offline --probe
       - uses: actions/upload-artifact@v7
         if: steps.docs.outcome == 'success'
         with:

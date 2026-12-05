@@ -46,7 +46,7 @@ jobs:
       - name: Audit the locked graph without building dependencies
         env:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: python -B tests/verify_delivery.py probe --work build/q/a --profile-dir "$env:PROFILE" --allow-missing
+        run: python -B tests/qualification/verify_delivery.py probe --work build/q/a --profile-dir "$env:PROFILE" --allow-missing
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -86,7 +86,7 @@ jobs:
         env:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
         run: |
-          python -B tests/verify_delivery.py build-approved --work build/q/b --profile-dir "$env:PROFILE" `
+          python -B tests/qualification/verify_delivery.py build-approved --work build/q/b --profile-dir "$env:PROFILE" `
               --probe build/q/in/availability.json
       - uses: actions/upload-artifact@v7
         if: always()
@@ -127,14 +127,14 @@ jobs:
         env:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
         run: |
-          python -B tests/verify_delivery.py probe --work build/q/r --profile-dir "$env:PROFILE" `
+          python -B tests/qualification/verify_delivery.py probe --work build/q/r --profile-dir "$env:PROFILE" `
               --archive build/q/in/packages.tgz
       - name: Run Xmake and Bazel consumers and build both solutions
         env:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
           MSBUILD: ${{ steps.tools.outputs.msbuild }}
         run: |
-          python -B tests/verify_delivery.py packaged --work build/q/u --profile-dir "$env:PROFILE" `
+          python -B tests/qualification/verify_delivery.py packaged --work build/q/u --profile-dir "$env:PROFILE" `
               --archive build/q/in/packages.tgz --binaries build/q/in/binaries.json --msbuild "$env:MSBUILD"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -176,7 +176,7 @@ jobs:
           $release = python -B scripts/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
               --compiler msvc --cppstd 20 --mode release | ConvertFrom-Json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tests/verify_editable.py --work build/q/e --profile-dir "$env:DEBUG_PROFILE" `
+          python -B tests/qualification/verify_editable.py --work build/q/e --profile-dir "$env:DEBUG_PROFILE" `
               --release-profile-dir $release.profiles.directory --archive build/q/in/packages.tgz
       - uses: actions/upload-artifact@v7
         if: always()

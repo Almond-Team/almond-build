@@ -36,13 +36,26 @@ runs:
     - uses: actions/cache@v5
       with:
         path: build/q/llvm
-        key: windows-x64-llvm-${{ hashFiles('config/windows-tools.json') }}
+        key: windows-x64-llvm-${{ hashFiles('resources/config/windows-tools.json') }}
 
     - name: Prepare Conan and LLVM
       shell: pwsh
       run: |
-        $manifest = Get-Content config/windows-tools.json -Raw | ConvertFrom-Json
-        python -m pip install "conan==$($manifest.tools.conan.version)"
+        $manifest = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
+        $requirementsJson = @'
+        import json
+        import tomllib
+        from pathlib import Path
+
+        with Path("pyproject.toml").open("rb") as stream:
+            print(json.dumps(tomllib.load(stream)["project"]["dependencies"]))
+        '@ | python -
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $conanRequirement = "conan==$($manifest.tools.conan.version)"
+        if ($conanRequirement -cnotin ($requirementsJson | ConvertFrom-Json)) {
+          throw "resources/config/windows-tools.json selects $conanRequirement. The same pin is required in pyproject.toml."
+        }
+        python -m pip install $conanRequirement
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
         $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
@@ -58,7 +71,7 @@ runs:
           $release = $manifest.llvm_windows_archive
           Invoke-WebRequest -Uri $release.url -OutFile $archive
           if ((Get-FileHash -LiteralPath $archive).Hash -ne $release.sha256) {
-            throw 'LLVM archive SHA-256 does not match config/windows-tools.json.'
+            throw 'LLVM archive SHA-256 does not match resources/config/windows-tools.json.'
           }
           New-Item -ItemType Directory -Force -Path $llvm | Out-Null
           tar.exe -xf $archive -C $llvm --strip-components 1
@@ -84,7 +97,7 @@ runs:
         if ($env:CELL_INSTRUMENT_PACKAGE) {
           $options += '--instrument-package', $env:CELL_INSTRUMENT_PACKAGE
         }
-        $profile = python -B scripts/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
+        $profile = python -B tools/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
             --compiler $env:CELL_COMPILER --cppstd $env:CELL_CPPSTD --mode $env:CELL_MODE `
             --runtime $env:CELL_RUNTIME @options | ConvertFrom-Json
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -96,6 +109,6 @@ runs:
       if: inputs.build-tools == 'true'
       shell: pwsh
       run: |
-        $tools = python -B scripts/bootstrap.py | ConvertFrom-Json
+        $tools = python -B tools/bootstrap.py | ConvertFrom-Json
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         (Split-Path $tools.tools.xmake.path) >> $env:GITHUB_PATH

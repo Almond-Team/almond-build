@@ -25,7 +25,7 @@ jobs:
         env:
           PROFILE: ${{ steps.tools.outputs.profile-dir }}
         run: |
-          python -B tests/verify_benchmarks.py --work build/q/b --profile-dir "$env:PROFILE" `
+          python -B tests/qualification/verify_benchmarks.py --work build/q/b --profile-dir "$env:PROFILE" `
             --kind hosted-smoke --testbed windows-2025 --repetitions 1 --warmup 0.01 --min-seconds 0.01
       - uses: actions/upload-artifact@v7
         if: always()

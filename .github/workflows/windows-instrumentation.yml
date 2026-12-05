@@ -43,7 +43,7 @@ jobs:
           $llvm = Split-Path (Get-Command clang-cl.exe).Source
           $options = @()
           if ($env:MODE -eq 'asan-ubsan' -and $env:CPPSTD -eq '20') { $options += '--check-cache' }
-          python -B tests/verify_instrumentation.py --work build/q/i --profile-dir "$env:PROFILE" --llvm $llvm @options
+          python -B tests/qualification/verify_instrumentation.py --work build/q/i --profile-dir "$env:PROFILE" --llvm $llvm @options
       - uses: actions/upload-artifact@v7
         if: always()
         with:

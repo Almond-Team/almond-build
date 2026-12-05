@@ -2,6 +2,7 @@
 /build/
 /out/
 /test_package/build/
+/.venv/
 .xmake/
 .conan/
 .conan2/

@@ -2,6 +2,7 @@
 /build/
 /out/
 /test_package/build/
+.vscode/
 *.o
 *.obj
 *.a
@@ -28,6 +29,7 @@
 compile_commands.json
 
 # Conan local output, cache and Python bytecode
+/.venv/
 .conan/
 .conan2/
 __pycache__/
