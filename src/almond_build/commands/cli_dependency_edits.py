@@ -17,28 +17,50 @@ REFERENCE = re.compile(r"[a-z0-9][a-z0-9_+.-]*/[^\r\n/]+(?:@[^\r\n/]+/[^\r\n/]+)
 
 def register(actions, lock_actions, resolution_arguments):
     for action in ("add", "remove", "update"):
-        parser = actions.add_parser(action, help=f"{action.capitalize()} project dependency requirements")
+        parser = actions.add_parser(action, help=f"{action.capitalize()} project dependency requirements",
+            description=f"{action.capitalize()} project dependency requirements",
+        )
         resolution_arguments(parser)
-        parser.add_argument("--preview", action="store_true")
+        parser.add_argument("--preview", action="store_true",
+            help="Report the proposed dependency edits and retain a lock candidate for review",
+        )
         parser.set_defaults(handler=edit_command)
         if action == "add":
-            parser.add_argument("reference")
+            parser.add_argument("reference", help="Conan requirement such as name/1.0")
             binding_arguments(parser)
         else:
-            parser.add_argument("name", nargs="?" if action == "update" else None)
+            parser.add_argument("name", nargs="?" if action == "update" else None,
+                help="Package name. Omit for a bulk update",
+            )
             if action == "update":
-                parser.add_argument("--to", metavar="REFERENCE")
-        parser.add_argument("--context", choices=("host", "build"), default="host")
-    options = actions.add_parser("options", help="Inspect or change package options")
+                parser.add_argument("--to", metavar="REFERENCE",
+                    help="Replace the selected requirement with this Conan reference",
+                )
+        parser.add_argument("--context", choices=("host", "build"), default="host",
+            help="Dependency graph context, host by default",
+        )
+    options = actions.add_parser("options", help="Inspect or change package options",
+        description="Inspect or change package options",
+    )
     option_actions = options.add_subparsers(dest="operation", required=True)
-    option_actions.add_parser("show")
-    set_option = option_actions.add_parser("set")
-    set_option.add_argument("assignment")
-    set_option.add_argument("--preview", action="store_true")
+    option_actions.add_parser("show",
+        help="Show the declared Conan package options",
+        description="Show the declared Conan package options",
+    )
+    set_option = option_actions.add_parser("set",
+        help="Change a declared Conan package option",
+        description="Change a declared Conan package option",
+    )
+    set_option.add_argument("assignment", help="Package option assignment, such as name/*:option=value")
+    set_option.add_argument("--preview", action="store_true",
+        help="Report the proposed option change before applying it",
+    )
     resolution_arguments(set_option)
     options.set_defaults(handler=options_command)
-    apply = lock_actions.add_parser("apply", help="Apply a reviewed Conan lock candidate")
-    apply.add_argument("identifier")
+    apply = lock_actions.add_parser("apply", help="Apply a reviewed Conan lock candidate",
+        description="Apply a reviewed Conan lock candidate",
+    )
+    apply.add_argument("identifier", help="ID of the candidate to apply to the working Conan lockfile")
     apply.set_defaults(handler=apply_command)
 
 
@@ -49,9 +71,11 @@ def name_of(reference):
 
 
 def binding_arguments(parser):
-    parser.add_argument("--component")
-    parser.add_argument("--target")
-    parser.add_argument("--visibility", choices=("public", "private"))
+    parser.add_argument("--component", help="Conan component used by the target binding")
+    parser.add_argument("--target", help="Managed target ID to bind to the requirement")
+    parser.add_argument("--visibility", choices=("public", "private"),
+        help="Expose the binding publicly or keep it private to the target",
+    )
 
 
 def add_requirement(declarations, context, reference, component=None, target=None, *, managed=False, visibility=None):

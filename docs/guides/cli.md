@@ -140,14 +140,14 @@ almond deps lock apply $candidate.id
 
 Выбранный профиль умеют использовать `build run`, `build clean`, `build install` и `test run`.
 
-`almond ide generate rider` и `almond ide generate visual-studio` генерируют решения под `build/rider/`. Действия Build, Clean и Rebuild вызывают профильный скрипт через тот же Python. Сгенерированным действиям нужна подготовленная рабочая копия и локальный Conan-кеш. Если изменился профиль, повторите генерацию. Для Bazel отдельно доступны `deps bzlmod check`, `update` и `apply`.
+`almond ide generate rider` и `almond ide generate visual-studio` генерируют solution со всеми профилями под `build/rider/`. Действия Build, Clean и Rebuild вызывают скрипт выбранного в IDE профиля через тот же Python. Сгенерированным действиям нужна подготовленная рабочая копия и локальный Conan-кеш. Если изменились объявления профилей, повторите генерацию. Для Bazel отдельно доступны `deps bzlmod check`, `update` и `apply`.
 
 ```powershell
 almond build run --profile release
-almond ide open visual-studio --profile debug
+almond ide open visual-studio
 ```
 
-Для Rider укажите `almond ide open rider`. Если `rider64.exe` отсутствует в `PATH`, передайте путь к нему через `--executable` или откройте файл `.sln`, путь к которому выводит `ide generate`. В управляемом проекте `--backend` и `--profile` выбирают решение, а `--working-dir` и повторяемый `--run-arg` задают рабочий каталог и аргументы Run и Debug. Скрипты решения используют сохранённые пути инструментов. Для прежних Xmake-проектов добавьте `xmake.exe` в окружение IDE.
+Для Rider укажите `almond ide open rider`. Если `rider64.exe` отсутствует в `PATH`, передайте путь к нему через `--executable` или откройте файл `.sln`, путь к которому выводит `ide generate`. Команды IDE берут сборщик и стартовый профиль из `[project]`. Передайте `--targets`, чтобы отобрать проекты для решения. `--working-dir` и повторяемый `--run-arg` задают рабочий каталог и аргументы Run и Debug. [Профили и действия IDE](solutions.md)
 
 Чтобы использовать одни параметры запуска в терминале и IDE, добавьте в `almond.toml` проекта `demo` следующий раздел. Значение `target` берётся из имени таблицы `[targets.<имя>]`.
 

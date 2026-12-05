@@ -5,7 +5,9 @@ from pathlib import Path
 
 from almond_build.integrations.configuration import MODES, workspace_write_lock, write_text
 from almond_build.integrations.tools import DEFAULT_MANIFEST
-from .managed_guard import INVENTORY, MODEL, content, current_digest, digest, inventory, managed_path
+from .managed_guard import (
+    INVENTORY, MODEL, content, current_digest, digest, inventory, managed_path, manifest_matches, manifest_state,
+)
 from .managed_model import load_model
 from .managed_xmake import quoted
 from .project_templates import render
@@ -123,12 +125,17 @@ def generated_files(root, model=None):
 
 
 def plan_generation(root):
-    source = current_digest(root, "almond.toml")
+    manifest = managed_path(root, "almond.toml")
+    source = content(manifest)
     files = generated_files(root)
     recorded = inventory(root) or {"outputs": {}}
+    manifest_keys = manifest_state(source)
+    if "build_manifest" in recorded and manifest_matches(manifest_keys, recorded):
+        # A display-only edit must leave the published inventory and artifact key intact.
+        manifest_keys = {key: recorded[key] for key in manifest_keys}
     retired = sorted(recorded["outputs"].keys() - files.keys())
     state = {
-        "schema": 1, "generator": package_version(), "manifest": source,
+        "schema": 1, "generator": package_version(), **manifest_keys,
         "outputs": {name: digest(value) for name, value in files.items()},
     }
     files[INVENTORY] = json_text(state)
@@ -140,7 +147,7 @@ def plan_generation(root):
         existing = current_digest(root, name)
         if name != INVENTORY and existing is not None and existing != owned.get(name):
             conflicts.append(name)
-    return changes, removals, conflicts, state
+    return changes, removals, conflicts, state, digest(source)
 
 
 def generate(root, *, check=False, restore=False):
@@ -152,7 +159,7 @@ def generate(root, *, check=False, restore=False):
 
 
 def _generate(root, *, check, restore):
-    changes, removals, conflicts, state = plan_generation(root)
+    changes, removals, conflicts, state, source = plan_generation(root)
     affected = sorted([*changes, *removals])
     if check and affected:
         raise SetupError(f"Generated files differ: {', '.join(affected)}. Run almond project generate.")
@@ -164,7 +171,7 @@ def _generate(root, *, check, restore):
                              " Review the changes before replacing owned files with --restore-generated.")
     if not check and affected:
         # A concurrent edit of the input must never be published as a successful generation.
-        if current_digest(root, "almond.toml") != state["manifest"]:
+        if current_digest(root, "almond.toml") != source:
             raise SetupError("almond.toml changed during generation. Run almond project generate again.")
         for name, value in changes.items():
             if name != INVENTORY:

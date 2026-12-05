@@ -11,19 +11,35 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    parser = commands.add_parser("quality", help="Format, lint and document the project")
+    parser = commands.add_parser("quality", help="Format, lint and document the project",
+        description="Format, lint and document the project",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
-    fmt = actions.add_parser("format")
-    fmt.add_argument("--fix", action="store_true")
-    actions.add_parser("lint")
-    analysis = actions.add_parser("analyze")
-    analysis.add_argument("--tool", default="clang-tidy")
-    analysis.add_argument("--database", type=Path)
-    analysis.add_argument("--profile")
-    analysis.add_argument("--offline", action="store_true")
-    analysis.add_argument("--target")
-    docs = actions.add_parser("docs")
-    docs.add_argument("--config", type=Path, default=Path("Doxyfile"))
+    fmt = actions.add_parser("format",
+        help="Check project source formatting",
+        description="Check project source formatting",
+    )
+    fmt.add_argument("--fix", action="store_true", help="Write formatter changes to the source files")
+    actions.add_parser("lint",
+        help="Check project build definitions and source tooling",
+        description="Check project build definitions and source tooling",
+    )
+    analysis = actions.add_parser("analyze",
+        help="Run a static analyzer on a compilation database",
+        description="Run a static analyzer on a compilation database",
+    )
+    analysis.add_argument("--tool", default="clang-tidy", help="Analyzer to run, clang-tidy by default")
+    analysis.add_argument("--database", type=Path, help="Use this compilation database instead of exporting one")
+    analysis.add_argument("--profile", help="Declared profile used to generate compilation information")
+    analysis.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
+    analysis.add_argument("--target", help="Restrict compilation information to this target")
+    docs = actions.add_parser("docs",
+        help="Generate API documentation with Doxygen",
+        description="Generate API documentation with Doxygen",
+    )
+    docs.add_argument("--config", type=Path, default=Path("Doxyfile"),
+        help="Doxygen configuration relative to the project, Doxyfile by default",
+    )
     parser.set_defaults(handler=quality_command)
 
 

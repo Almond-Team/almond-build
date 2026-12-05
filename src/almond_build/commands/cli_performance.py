@@ -17,40 +17,79 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    perf = commands.add_parser("perf", help="Run benchmarks and performance diagnostics")
+    perf = commands.add_parser("perf", help="Run benchmarks and performance diagnostics",
+        description="Run benchmarks and performance diagnostics",
+    )
     actions = perf.add_subparsers(dest="action", required=True)
-    bench = actions.add_parser("bench")
+    bench = actions.add_parser("bench",
+        help="Run benchmarks and inspect or manage their reports",
+        description="Run benchmarks and inspect or manage their reports",
+    )
     bench_actions = bench.add_subparsers(dest="operation", required=True)
     for verb in ("run", "baseline", "report", "prepare-report", "prepare", "probe", "publish"):
-        command = bench_actions.add_parser(verb)
-        command.add_argument("arguments", nargs=argparse.REMAINDER)
-    profile = actions.add_parser("profile")
+        summary = {
+            "run": "Run benchmark cases and record measurements",
+            "baseline": "Compare benchmark measurements against a baseline",
+            "report": "Generate a local benchmark report",
+            "prepare-report": "Prepare dependencies needed to generate benchmark reports",
+            "prepare": "Prepare a Bencher submission from benchmark results",
+            "probe": "Check a Bencher submission request without publishing it",
+            "publish": "Publish the prepared results to Bencher",
+        }[verb]
+        command = bench_actions.add_parser(verb, help=summary, description=summary)
+        command.add_argument("arguments", nargs=argparse.REMAINDER,
+            help="Arguments for the benchmark or Bencher helper after --",
+        )
+    profile = actions.add_parser("profile",
+        help="Capture CPU profiles and inspect profiling reports",
+        description="Capture CPU profiles and inspect profiling reports",
+    )
     profile_actions = profile.add_subparsers(dest="operation", required=True)
     for verb in ("capture", "report"):
-        command = profile_actions.add_parser(verb)
+        summary = {
+            "capture": "Record a CPU trace with Windows Performance Recorder",
+            "report": "Generate a report from profiling inputs",
+        }[verb]
+        command = profile_actions.add_parser(verb, help=summary, description=summary)
         if verb == "capture":
-            command.add_argument("--binary", type=Path)
-            command.add_argument("--pdb", type=Path)
-            command.add_argument("--output", type=Path)
-            command.add_argument("--wpr", type=Path)
+            command.add_argument("--binary", type=Path,
+                help="Executable to start under Windows Performance Recorder",
+            )
+            command.add_argument("--pdb", type=Path, help="Matching PDB, or the executable path with a .pdb suffix")
+            command.add_argument("--output", type=Path,
+                help="New directory for the trace, logs, and executable identity",
+            )
+            command.add_argument("--wpr", type=Path, help="Path to the Windows Performance Recorder executable")
             command.add_argument("--timeout", type=float, help="Stop the workload after this many seconds")
-        command.add_argument("arguments", nargs=argparse.REMAINDER)
-    optimize = actions.add_parser("optimize")
-    optimize.add_argument("mode", choices=("lto", "pgo", "spgo"))
-    optimize.add_argument("--profile")
-    optimize.add_argument("--target")
-    optimize.add_argument("--offline", action="store_true")
+        command.add_argument("arguments", nargs=argparse.REMAINDER,
+            help="Arguments for the workload, WPR, or report helper after --",
+        )
+    optimize = actions.add_parser("optimize",
+        help="Run a project's LTO or PGO optimization workflow",
+        description="Run a project's LTO or PGO optimization workflow",
+    )
+    optimize.add_argument("mode", choices=("lto", "pgo", "spgo"), help="Optimization workflow to run")
+    optimize.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    optimize.add_argument("--target", help="Override the optimization target inferred from the workflow")
+    optimize.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
     perf.set_defaults(handler=perf_command)
 
-    inspect = commands.add_parser("inspect", help="Inspect compiler outputs")
+    inspect = commands.add_parser("inspect", help="Inspect compiler outputs", description="Inspect compiler outputs")
     actions = inspect.add_subparsers(dest="action", required=True)
     for action in ("binary", "symbols"):
-        tool = actions.add_parser(action)
-        tool.add_argument("path")
-    ir = actions.add_parser("ir")
-    ir.add_argument("--target", default="ir")
-    ir.add_argument("--profile")
-    ir.add_argument("--offline", action="store_true")
+        summary = {
+            "binary": "Inspect executable headers, sections, and imports",
+            "symbols": "Inspect PDB metadata or native symbols",
+        }[action]
+        tool = actions.add_parser(action, help=summary, description=summary)
+        tool.add_argument("path", help="Path to the binary or symbol file")
+    ir = actions.add_parser("ir",
+        help="Build the IR inspection target",
+        description="Build the IR inspection target",
+    )
+    ir.add_argument("--target", default="ir", help="Target to build, ir by default")
+    ir.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    ir.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
     inspect.set_defaults(handler=inspect_command)
 
 

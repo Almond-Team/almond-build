@@ -5,13 +5,13 @@ import json
 import re
 import tomllib
 from argparse import Namespace
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from almond_build.integrations.configuration import MODES, configuration, discover_profile_environment, write_profiles, write_text
 from almond_build.integrations.instrumentation import DIAGNOSTIC_MODES
 from .managed_guard import verify_generated
-from .managed_model import BASE_MODES, parse_model, resolve_model
+from .managed_model import BASE_MODES, parse_model, profile_ide_name, resolve_model
 from almond_build.integrations.tools import DEFAULT_MANIFEST, read_manifest
 from almond_build.integrations.windows import SetupError
 
@@ -70,6 +70,7 @@ class Project:
     profiles: dict[str, Profile]
     managed_requirements: bool
     manifest: dict | None = None
+    ide_names: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, start=None, backend=None):
@@ -85,7 +86,7 @@ class Project:
                 "app" if target["kind"] in {"executable", "test"} else "library",
                 settings["default_profile"],
                 {name: Profile.from_table(row, settings["cppstd"]) for name, row in model["profiles"].items()},
-                True, model,
+                True, model, _ide_names(document["profiles"]),
             )
             return project.for_backend(backend)
         row = document.get("project", {})
@@ -108,7 +109,8 @@ class Project:
         managed = dependencies.get("managed", False)
         if type(managed) is not bool:
             raise SetupError(f"dependencies.managed must be true or false in {root / CONFIG_NAME}.")
-        return cls(root, name, default_backend, cppstd, kind, default, profiles, managed).for_backend(backend)
+        return cls(root, name, default_backend, cppstd, kind, default, profiles, managed,
+                   ide_names=_ide_names(tables)).for_backend(backend)
 
     @property
     def backends(self):
@@ -161,6 +163,11 @@ class Project:
                 selected["key"] = f"{prefix}-{digest}"
         files = write_profiles(self.root / "build/conan" / self.backend, selected, windows)
         return {"configuration": selected, "profiles": files}
+
+
+def _ide_names(profiles):
+    # Keep display names outside the generated build model and its preparation key.
+    return {key: name for key, row in profiles.items() if (name := profile_ide_name(row, f"profiles.{key}"))}
 
 
 def create_config(root, name, backend, cppstd, kind):

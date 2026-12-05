@@ -12,29 +12,53 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    group = commands.add_parser("build", help="Configure, build and run the selected project")
-    group.add_argument("--profile")
-    group.add_argument("--backend", choices=BACKENDS)
-    group.add_argument("--offline", action="store_true")
-    group.add_argument("--target")
-    group.add_argument("--build-missing", action="store_true")
+    group = commands.add_parser("build", help="Configure, build and run the selected project",
+        description="Configure, build and run the selected project",
+    )
+    group.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    group.add_argument("--backend", choices=BACKENDS, help="Backend to use. Defaults to [project].backend")
+    group.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
+    group.add_argument("--target", help="Project target identifier or a native backend target")
+    group.add_argument("--build-missing", action="store_true",
+        help="Allow Conan to build missing dependency binaries",
+    )
     group.set_defaults(handler=build_command, action="project", target=None, profile=None, offline=False,
                        build_missing=False, arguments=[], prefix=None, launch=None)
     actions = group.add_subparsers(dest="action")
     for action in ("project", "configure", "targets", "run", "install", "clean"):
-        parser = actions.add_parser(action)
-        parser.add_argument("--profile", default=argparse.SUPPRESS)
-        parser.add_argument("--backend", choices=BACKENDS, default=argparse.SUPPRESS)
-        parser.add_argument("--offline", action="store_true", default=argparse.SUPPRESS)
+        summary = {
+            "project": "Prepare the active configuration and build the project",
+            "configure": "Prepare the locked toolchain and dependencies without compiling",
+            "targets": "List targets exposed by the selected backend",
+            "run": "Build and run an executable target",
+            "install": "Install a prepared target to a prefix",
+            "clean": "Remove build products of the selected configuration",
+        }[action]
+        parser = actions.add_parser(action, help=summary, description=summary)
+        parser.add_argument("--profile", default=argparse.SUPPRESS,
+            help="Declared profile to use. Defaults to [project].default_profile",
+        )
+        parser.add_argument("--backend", choices=BACKENDS, default=argparse.SUPPRESS,
+            help="Backend to use. Defaults to [project].backend",
+        )
+        parser.add_argument("--offline", action="store_true", default=argparse.SUPPRESS,
+            help="Use available local tools and cached dependencies",
+        )
         if action in {"project", "run", "configure"}:
-            parser.add_argument("--build-missing", action="store_true", default=argparse.SUPPRESS)
+            parser.add_argument("--build-missing", action="store_true", default=argparse.SUPPRESS,
+                help="Allow Conan to build missing dependency binaries",
+            )
         if action in {"project", "run", "install", "clean"}:
-            parser.add_argument("--target", default=argparse.SUPPRESS)
+            parser.add_argument("--target", default=argparse.SUPPRESS,
+                help="Project target identifier or a native backend target",
+            )
         if action == "run":
             parser.add_argument("--launch", help="Named launch from almond.toml")
-            parser.add_argument("arguments", nargs=argparse.REMAINDER)
+            parser.add_argument("arguments", nargs=argparse.REMAINDER,
+                help="Arguments to pass to the executable after --",
+            )
         elif action == "install":
-            parser.add_argument("--prefix")
+            parser.add_argument("--prefix", help="Installation prefix passed to the native builder")
 
 
 def build_command(args):

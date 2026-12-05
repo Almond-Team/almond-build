@@ -15,35 +15,62 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    parser = commands.add_parser("test", help="Run the project's tests and diagnostics")
+    parser = commands.add_parser("test", help="Run the project's tests and diagnostics",
+        description="Run the project's tests and diagnostics",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("list", "run", "sanitize", "fuzz"):
-        command = actions.add_parser(action)
+        summary = {
+            "list": "List the tests available in the selected build profile",
+            "run": "Build and run tests for the selected configuration",
+            "sanitize": "Build and run tests with the selected instrumentation",
+            "fuzz": "Build and run a fuzzing target",
+        }[action]
+        command = actions.add_parser(action, help=summary, description=summary)
         settings(command)
         if action in {"run", "sanitize"}:
-            command.add_argument("--filter")
+            command.add_argument("--filter", help="Restrict execution to tests matching this filter")
         if action == "sanitize":
-            command.add_argument("--kind", choices=tuple(DIAGNOSTIC_MODES), required=True)
+            command.add_argument("--kind", choices=tuple(DIAGNOSTIC_MODES), required=True,
+                help="Diagnostic instrumentation to enable for the test build",
+            )
         if action == "fuzz":
-            command.add_argument("--target", required=True)
-            command.add_argument("arguments", nargs=argparse.REMAINDER)
-    coverage = actions.add_parser("coverage")
+            command.add_argument("--target", required=True, help="Name of the fuzzing target")
+            command.add_argument("arguments", nargs=argparse.REMAINDER,
+                help="Arguments to pass to the fuzzing executable after --",
+            )
+    coverage = actions.add_parser("coverage",
+        help="Collect or report coverage for instrumented binaries",
+        description="Collect or report coverage for instrumented binaries",
+    )
     coverage_actions = coverage.add_subparsers(dest="operation", required=True)
-    collect = coverage_actions.add_parser("run")
+    collect = coverage_actions.add_parser("run",
+        help="Run coverage tests or describe an instrumented executable",
+        description="Run coverage tests or describe an instrumented executable",
+    )
     settings(collect)
     collect.add_argument("--binary", type=Path, help="Collect an input manifest for this instrumented executable")
-    collect.add_argument("--output", type=Path)
-    collect.add_argument("arguments", nargs=argparse.REMAINDER)
-    report = coverage_actions.add_parser("report")
-    report.add_argument("arguments", nargs=argparse.REMAINDER)
+    collect.add_argument("--output", type=Path, help="Path for the generated coverage input manifest")
+    collect.add_argument("arguments", nargs=argparse.REMAINDER,
+        help="Arguments forwarded to the coverage runner after --",
+    )
+    report = coverage_actions.add_parser("report",
+        help="Generate a coverage report from collected inputs",
+        description="Generate a coverage report from collected inputs",
+    )
+    report.add_argument("arguments", nargs=argparse.REMAINDER,
+        help="Arguments for the coverage report helper after --",
+    )
     parser.set_defaults(handler=test_command)
 
 
 def settings(parser):
-    parser.add_argument("--profile")
-    parser.add_argument("--backend", choices=BACKENDS)
-    parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--build-missing", action="store_true")
+    parser.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    parser.add_argument("--backend", choices=BACKENDS, help="Backend to use. Defaults to [project].backend")
+    parser.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
+    parser.add_argument("--build-missing", action="store_true",
+        help="Allow Conan to build missing dependency binaries",
+    )
 
 
 def test_command(args):

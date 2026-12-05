@@ -12,21 +12,39 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(actions, resolution_arguments):
-    vendor = actions.add_parser("vendor", help="Manage pinned local Conan package sources")
+    vendor = actions.add_parser("vendor", help="Manage pinned local Conan package sources",
+        description="Manage pinned local Conan package sources",
+    )
     methods = vendor.add_subparsers(dest="operation", required=True)
-    methods.add_parser("list")
-    sync = methods.add_parser("sync")
-    sync.add_argument("name", nargs="?")
-    update = methods.add_parser("update")
-    update.add_argument("name")
-    update.add_argument("--from", type=Path, dest="source")
-    add = methods.add_parser("add")
-    add.add_argument("source", type=Path)
-    add.add_argument("--import", action="store_true", dest="import_tree")
+    methods.add_parser("list",
+        help="List the vendored package declarations",
+        description="List the vendored package declarations",
+    )
+    sync = methods.add_parser("sync",
+        help="Synchronize declared vendored sources into the project cache",
+        description="Synchronize declared vendored sources into the project cache",
+    )
+    sync.add_argument("name", nargs="?", help="Vendored package to synchronize, or all declarations when omitted")
+    update = methods.add_parser("update",
+        help="Update the pinned source of a vendored package",
+        description="Update the pinned source of a vendored package",
+    )
+    update.add_argument("name", help="Name of the vendored package to update")
+    update.add_argument("--from", type=Path, dest="source", help="Path to the replacement source tree")
+    add = methods.add_parser("add",
+        help="Register a local Conan package source",
+        description="Register a local Conan package source",
+    )
+    add.add_argument("source", type=Path, help="Local directory with a Conan recipe")
+    add.add_argument("--import", action="store_true", dest="import_tree",
+        help="Copy the source tree into the workspace vendor directory",
+    )
     binding_arguments(add)
     for parser in (add, update):
         resolution_arguments(parser)
-        parser.add_argument("--preview", action="store_true")
+        parser.add_argument("--preview", action="store_true",
+            help="Show the proposed vendor and lock changes before applying them",
+        )
     vendor.set_defaults(handler=vendor_command)
 
 

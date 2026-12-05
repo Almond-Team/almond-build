@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import sys
+import tomllib
 from pathlib import Path, PurePosixPath
 
 
@@ -56,14 +57,44 @@ def current_digest(root, relative):
     return digest(content(path)) if path.is_file() else None
 
 
+def manifest_state(source):
+    document = tomllib.loads(source)
+    profiles = document.get("profiles", {})
+    if not isinstance(profiles, dict) or any(not isinstance(row, dict) for row in profiles.values()):
+        raise ValueError("Invalid managed profiles")
+    labels = {key: row.pop("ide_name") for key, row in profiles.items() if "ide_name" in row}
+    return {"manifest": digest(source), "manifest_ide_names": labels,
+            "build_manifest": digest(json.dumps(document, ensure_ascii=False))}
+
+
+def manifest_matches(current, recorded):
+    return (current["manifest"] == recorded.get("manifest")
+            or (current["manifest_ide_names"] != recorded.get("manifest_ide_names")
+                and current["build_manifest"] == recorded.get("build_manifest")))
+
+
+def _current_manifest_matches(root, recorded):
+    path = managed_path(root, "almond.toml")
+    if not path.is_file():
+        return False
+    source = content(path)
+    if digest(source) == recorded.get("manifest"):
+        return True
+    try:
+        return "build_manifest" in recorded and manifest_matches(manifest_state(source), recorded)
+    except (TypeError, ValueError):
+        return False
+
+
 def verify_generated(root):
     root = Path(root).resolve()
     recorded = inventory(root)
     if recorded is None:
         raise ValueError(f"Missing generated inventory {INVENTORY}. Run almond project generate.")
-    stale = [relative for relative, expected in
-             {"almond.toml": recorded.get("manifest"), **recorded["outputs"]}.items()
+    stale = [relative for relative, expected in recorded["outputs"].items()
              if current_digest(root, relative) != expected or not expected]
+    if not _current_manifest_matches(root, recorded):
+        stale.insert(0, "almond.toml")
     if stale:
         raise ValueError(f"Stale generated project: {', '.join(stale)}. Run almond project generate.")
     return digest(content(managed_path(root, INVENTORY)))

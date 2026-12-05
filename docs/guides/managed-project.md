@@ -65,11 +65,11 @@ sources = ["src/*.cpp"]
 `almond package create --profile <профиль>` вызывает сборщик из `package.backend` и устанавливает артефакты активных `package.components`. Потребитель указывает Conan-компоненты и опции соответствующего бинарника. Изменение ABI, состава пакета или сборщика упаковки даёт отдельный Conan package ID.
 
 ```powershell
-almond ide generate visual-studio --backend bazel --profile debug
-almond ide open rider --backend xmake --profile debug
+almond ide generate visual-studio
+almond ide open rider
 ```
 
-Для управляемого проекта решение находится под `build/rider/<сборщик>/<профиль>/`. Перегенерация обнаруживает добавленные цели с сохранением прежних идентификаторов и соседних пользовательских файлов проекта. `--working-dir` и повторяемый `--run-arg` задают параметры Run и Debug. Скрипты решения используют сохранённые пути Python, нативных инструментов и вывод профиля. Если манифест или lock изменился, повторите `almond ide generate` для того же сборщика и профиля.
+Для управляемого проекта решение находится под `build/rider/<сборщик>/<вариант>/`. Оно содержит конфигурации всех профилей. Для нового набора проектов передайте `--targets` со списком идентификаторов из `[targets.*]`. Перегенерация сохраняет идентификаторы существующих проектов и файлы пользовательских настроек. `--working-dir` и повторяемый `--run-arg` задают параметры Run и Debug. После изменения манифеста или lock-файла повторите `almond ide generate`.
 
 ## Именованные конфигурации запуска
 
@@ -89,11 +89,11 @@ solution_dir = "."
 New-Item -ItemType Directory -Force input | Out-Null
 almond project generate
 almond build run --backend bazel --profile release --launch smoke
-almond ide generate visual-studio --backend bazel --profile release --launch smoke
-almond ide open rider --backend bazel --profile release --launch smoke
+almond ide generate visual-studio --launch smoke
+almond ide open rider --launch smoke
 ```
 
-`target` должен обозначать исполняемую или тестовую цель, активную в выбранном профиле и сборщике. Аргументы передаются как отдельные строки. В решении выбранная цель идёт первой, остальные цели доступны для сборки. Разные запуски одной цели используют ту же подготовленную сборку. `--solution-dir <каталог>` переопределяет `[ide].solution_dir` для одного вызова. Любой из путей задаётся относительно корня проекта. [Размещение и нативные действия IDE](solutions.md)
+`target` должен обозначать исполняемую или тестовую цель. В терминале цель должна быть активна в выбранном профиле, а в IDE запуск доступен в каждой конфигурации, где цель активна. Если указан `--targets`, включите в список цель запуска. Аргументы передаются отдельными строками. `--solution-dir <каталог>` переопределяет `[ide].solution_dir` для одного вызова. Рабочий каталог и каталог решения задаются относительно корня проекта. [Размещение и нативные действия IDE](solutions.md)
 
 ## Зависимости и закрепления
 

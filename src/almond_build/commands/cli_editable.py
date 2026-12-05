@@ -20,23 +20,39 @@ MANIFEST = "almond-editables.json"
 
 
 def register(actions, resolution_arguments):
-    parser = actions.add_parser("editable", help="Manage Git submodules and workspace-local Conan registrations")
+    parser = actions.add_parser("editable", help="Manage Git submodules and workspace-local Conan registrations",
+        description="Manage Git submodules and workspace-local Conan registrations",
+    )
     methods = parser.add_subparsers(dest="operation", required=True)
     for action in ("sync", "enable", "disable", "status"):
-        command = methods.add_parser(action)
+        summary = {
+            "sync": "Synchronize declared editable registrations with the workspace",
+            "enable": "Enable editable Conan resolution for the selected submodules",
+            "disable": "Disable editable Conan resolution",
+            "status": "Show registered editable submodules",
+        }[action]
+        command = methods.add_parser(action, help=summary, description=summary)
         if action != "status":
-            command.add_argument("name", nargs="?")
-        command.add_argument("--offline", action="store_true")
-    add = methods.add_parser("add")
-    add.add_argument("url")
-    add.add_argument("--conan-ref", required=True)
-    add.add_argument("--path", type=Path)
+            command.add_argument("name", nargs="?", help="Editable package name, or all declarations when omitted")
+        command.add_argument("--offline", action="store_true",
+            help="Use available local tools and cached dependencies",
+        )
+    add = methods.add_parser("add",
+        help="Register a Git submodule as a Conan editable",
+        description="Register a Git submodule as a Conan editable",
+    )
+    add.add_argument("url", help="Git repository URL for the submodule")
+    add.add_argument("--conan-ref", required=True, help="Conan reference provided by the editable checkout")
+    add.add_argument("--path", type=Path, help="Destination path for the submodule relative to the project")
     binding_arguments(add)
     resolution_arguments(add)
-    update = methods.add_parser("update")
-    update.add_argument("name")
-    update.add_argument("--commit", required=True)
-    update.add_argument("--preview", action="store_true")
+    update = methods.add_parser("update",
+        help="Propose or apply a new Git revision of an editable submodule",
+        description="Propose or apply a new Git revision of an editable submodule",
+    )
+    update.add_argument("name", help="Editable package name")
+    update.add_argument("--commit", required=True, help="Git revision to check out")
+    update.add_argument("--preview", action="store_true", help="Display the proposed change without applying it")
     resolution_arguments(update)
     parser.set_defaults(handler=editable_command)
 

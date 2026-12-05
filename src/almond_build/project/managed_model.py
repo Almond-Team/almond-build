@@ -35,6 +35,16 @@ def text(value, field):
     return value
 
 
+def profile_ide_name(row, field):
+    if "ide_name" not in row:
+        return None
+    field = f"{field}.ide_name"
+    name = text(row["ide_name"], field)
+    if name != name.strip() or not name.isprintable() or any(char in name for char in '"|=;<>:/\\$%@*?'):
+        fail(field, "expected a solution configuration name without surrounding spaces or reserved characters")
+    return name
+
+
 def identifier(value, field):
     if not IDENTIFIER.fullmatch(text(value, field)):
         fail(field, "expected a lower-case identifier")
@@ -271,7 +281,8 @@ def parse_model(root, data):
     for key, row in table(data.get("profiles"), "profiles").items():
         field = f"profiles.{key}"
         identifier(key, field)
-        table(row, field, ("compiler", "cppstd", "mode", "runtime", "platform", "arch", "options"))
+        table(row, field, ("compiler", "cppstd", "mode", "runtime", "platform", "arch", "options", "ide_name"))
+        profile_ide_name(row, field)
         mode = text(row["mode"], f"{field}.mode") if "mode" in row else default_profile_mode(schema, key)
         model["profiles"][key] = {
             "compiler": text(row.get("compiler", "msvc"), f"{field}.compiler"),

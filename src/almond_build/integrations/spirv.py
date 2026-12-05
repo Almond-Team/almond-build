@@ -39,12 +39,13 @@ def external_tool(name, override=None, directories=()):
 
 
 def add_shader_arguments(parser):
-    parser.add_argument("--vulkan-sdk", type=Path)
+    parser.add_argument("--vulkan-sdk", type=Path, help="Use tools from this Vulkan SDK installation")
     compiler = parser.add_mutually_exclusive_group()
-    compiler.add_argument("--slangc", type=Path)
-    compiler.add_argument("--dxc", type=Path)
-    parser.add_argument("--spirv-val", type=Path)
-    parser.add_argument("--shader-cache-dir", type=Path, default=DEFAULT_CACHE)
+    compiler.add_argument("--slangc", type=Path, help="Path to the Slang shader compiler")
+    compiler.add_argument("--dxc", type=Path, help="Path to the DirectX Shader Compiler")
+    parser.add_argument("--spirv-val", type=Path, help="Path to the SPIR-V validator")
+    parser.add_argument("--shader-cache-dir", type=Path, default=DEFAULT_CACHE,
+                        help="Directory for cached shader tools")
 
 
 def slang_entry(manifest):

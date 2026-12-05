@@ -19,24 +19,52 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    parser = commands.add_parser("package", help="Build and verify a reproducible Conan package")
+    parser = commands.add_parser("package", help="Build and verify a reproducible Conan package",
+        description="Build and verify a reproducible Conan package",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("create", "verify", "bundle", "sbom", "replay"):
-        command = actions.add_parser(action)
-        command.add_argument("--profile")
-        command.add_argument("--backend", choices=BACKENDS)
-        command.add_argument("--offline", action="store_true")
+        summary = {
+            "create": "Build and create the declared Conan package",
+            "verify": "Build and test a standalone consumer of the package",
+            "bundle": "Bundle an installed Conan graph for transfer",
+            "sbom": "Write an SBOM for the resolved Conan graph",
+            "replay": "Restore and verify a consumer from the recorded package inputs",
+        }[action]
+        command = actions.add_parser(action, help=summary, description=summary)
+        command.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+        command.add_argument("--backend", choices=BACKENDS,
+            help="Select a backend. Managed package creation uses [package].backend",
+        )
+        command.add_argument("--offline", action="store_true",
+            help="Use available local tools and cached dependencies",
+        )
         if action in {"verify", "replay"}:
-            command.add_argument("--consumer", type=Path, required=True)
+            command.add_argument("--consumer", type=Path, required=True,
+                help="Path to a standalone consumer project",
+            )
         if action == "create":
-            command.add_argument("--build-missing", action="store_true")
-    cache = actions.add_parser("cache")
+            command.add_argument("--build-missing", action="store_true",
+                help="Allow Conan to build missing dependency binaries",
+            )
+    cache = actions.add_parser("cache",
+        help="Export or import Conan cache archives",
+        description="Export or import Conan cache archives",
+    )
     cache_actions = cache.add_subparsers(dest="operation", required=True)
-    export = cache_actions.add_parser("export")
-    export.add_argument("archive", type=Path)
-    export.add_argument("--reference", default="*")
-    restore = cache_actions.add_parser("import")
-    restore.add_argument("archive", type=Path)
+    export = cache_actions.add_parser("export",
+        help="Save selected Conan references to an archive",
+        description="Save selected Conan references to an archive",
+    )
+    export.add_argument("archive", type=Path, help="Destination archive path")
+    export.add_argument("--reference", default="*",
+        help="Conan reference pattern to export, all references by default",
+    )
+    restore = cache_actions.add_parser("import",
+        help="Restore packages from a Conan cache archive",
+        description="Restore packages from a Conan cache archive",
+    )
+    restore.add_argument("archive", type=Path, help="Input archive path")
     parser.set_defaults(handler=package_command)
 
 

@@ -16,25 +16,38 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    parser = commands.add_parser("compile", help="Compile a prepared project and inspect compilation")
+    parser = commands.add_parser("compile", help="Compile a prepared project and inspect compilation",
+        description="Compile a prepared project and inspect compilation",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
     for action in ("project", "database", "trace", "shaders"):
-        command = actions.add_parser(action)
-        command.add_argument("--profile")
-        command.add_argument("--backend", choices=BACKENDS)
-        command.add_argument("--offline", action="store_true")
+        summary = {
+            "project": "Compile the project from its prepared native configuration",
+            "database": "Export the compilation database for source analysis",
+            "trace": "Generate and collect compiler time traces",
+            "shaders": "Compile and validate shader entry points",
+        }[action]
+        command = actions.add_parser(action, help=summary, description=summary)
+        command.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+        command.add_argument("--backend", choices=BACKENDS, help="Backend to use. Defaults to [project].backend")
+        command.add_argument("--offline", action="store_true",
+            help="Use available local tools and cached dependencies",
+        )
         if action != "project":
-            command.add_argument("--target")
+            command.add_argument("--target", help="Project target identifier or a native backend target")
         if action == "shaders":
             add_shader_arguments(command)
-            command.add_argument("--entry", default="main")
-            command.add_argument("--stage")
+            command.add_argument("--entry", default="main", help="Shader entry function, main by default")
+            command.add_argument("--stage", help="Shader stage, inferred from the source when omitted")
             command.add_argument("--source", type=Path, action="append",
                                  help="Compile this entry-point file relative to the shaders directory; repeatable")
-    cache = actions.add_parser("cache")
-    cache.add_argument("operation", choices=("status",))
-    cache.add_argument("--profile")
-    cache.add_argument("--backend", choices=BACKENDS)
+    cache = actions.add_parser("cache",
+        help="Inspect the compiler cache of a configuration",
+        description="Inspect the compiler cache of a configuration",
+    )
+    cache.add_argument("operation", choices=("status",), help="Operation to perform on the cache")
+    cache.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    cache.add_argument("--backend", choices=BACKENDS, help="Backend to use. Defaults to [project].backend")
     cache.set_defaults(offline=False)
     parser.set_defaults(handler=compile_command)
 

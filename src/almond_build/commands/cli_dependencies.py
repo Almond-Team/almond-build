@@ -17,7 +17,9 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(commands):
-    dependencies = commands.add_parser("deps", help="Inspect and manage project dependencies")
+    dependencies = commands.add_parser("deps", help="Inspect and manage project dependencies",
+        description="Inspect and manage project dependencies",
+    )
     actions = dependencies.add_subparsers(dest="action", required=True)
     for action, description in {
         "list": "List declared direct requirements",
@@ -25,26 +27,47 @@ def register(commands):
         "check": "Check the graph and binary availability",
         "sync": "Prepare the locked dependencies and builder metadata",
     }.items():
-        parser = actions.add_parser(action, help=description)
+        parser = actions.add_parser(action, help=description, description=description)
         resolution_arguments(parser)
-        parser.add_argument("--backend", choices=("xmake", "bazel"))
+        parser.add_argument("--backend", choices=("xmake", "bazel"),
+            help="Backend to use. Defaults to [project].backend",
+        )
         if action == "sync":
-            parser.add_argument("--build-missing", action="store_true")
+            parser.add_argument("--build-missing", action="store_true",
+                help="Allow Conan to build missing dependency binaries",
+            )
         parser.set_defaults(handler=dependencies_command)
-    lock = actions.add_parser("lock", help="Manage the checked-in Conan lock")
+    lock = actions.add_parser("lock", help="Manage the checked-in Conan lock",
+        description="Manage the checked-in Conan lock",
+    )
     lock_actions = lock.add_subparsers(dest="operation", required=True)
     for verb in ("create", "check"):
-        parser = lock_actions.add_parser(verb)
+        summary = {
+            "create": "Resolve dependencies and write the Conan lockfile",
+            "check": "Validate the project against the existing Conan lockfile",
+        }[verb]
+        parser = lock_actions.add_parser(verb, help=summary, description=summary)
         resolution_arguments(parser)
     lock.set_defaults(handler=lock_command)
-    remote = actions.add_parser("remote", help="Manage remotes in the project Conan cache")
+    remote = actions.add_parser("remote", help="Manage remotes in the project Conan cache",
+        description="Manage remotes in the project Conan cache",
+    )
     remotes = remote.add_subparsers(dest="operation", required=True)
-    remotes.add_parser("list")
-    add = remotes.add_parser("add")
-    add.add_argument("name")
-    add.add_argument("url")
-    login = remotes.add_parser("login")
-    login.add_argument("name")
+    remotes.add_parser("list",
+        help="List remotes in the project Conan cache",
+        description="List remotes in the project Conan cache",
+    )
+    add = remotes.add_parser("add",
+        help="Register a remote in the project Conan cache",
+        description="Register a remote in the project Conan cache",
+    )
+    add.add_argument("name", help="Name for the Conan remote")
+    add.add_argument("url", help="URL of the Conan remote")
+    login = remotes.add_parser("login",
+        help="Authenticate to a registered Conan remote",
+        description="Authenticate to a registered Conan remote",
+    )
+    login.add_argument("name", help="Name of the registered remote")
     remote.set_defaults(handler=remote_command)
     cli_dependency_edits.register(actions, lock_actions, resolution_arguments)
     cli_vendor.register(actions, resolution_arguments)
@@ -57,8 +80,8 @@ def register(commands):
 def resolution_arguments(parser):
     parser.add_argument("--profile", help="Select a declared project profile")
     sources = parser.add_mutually_exclusive_group()
-    sources.add_argument("--offline", action="store_true")
-    sources.add_argument("--remote")
+    sources.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
+    sources.add_argument("--remote", help="Use this registered Conan remote during resolution")
 
 
 def dependencies_command(args):

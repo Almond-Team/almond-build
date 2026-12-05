@@ -20,28 +20,40 @@ from almond_build.integrations.windows import SetupError, add_windows_arguments
 
 
 def register(commands):
-    project = commands.add_parser("project", help="Create and configure C++ projects")
+    project = commands.add_parser("project", help="Create and configure C++ projects",
+        description="Create and configure C++ projects",
+    )
     actions = project.add_subparsers(dest="action", required=True)
-    init = actions.add_parser("init", help="Create a locked C++ project")
-    init.add_argument("path", nargs="?", type=Path)
-    init.add_argument("--backend", choices=BACKENDS)
-    init.add_argument("--also-backend", choices=BACKENDS, action="append", default=[])
+    init = actions.add_parser("init", help="Create a locked C++ project", description="Create a locked C++ project")
+    init.add_argument("path", nargs="?", type=Path, help="Project directory, or the current directory when omitted")
+    init.add_argument("--backend", choices=BACKENDS, help="Primary backend to configure for the new project")
+    init.add_argument("--also-backend", choices=BACKENDS, action="append", default=[],
+        help="Enable another backend for a managed project. Repeat as needed",
+    )
     init_mode = init.add_mutually_exclusive_group()
     init_mode.add_argument("--managed", dest="managed", action="store_true",
                            help="Generate build definitions from almond.toml (default for new projects)")
     init_mode.add_argument("--native", dest="managed", action="store_false",
                            help="Use the original templates for native build definitions")
-    init.add_argument("--cppstd", choices=STANDARDS, type=int)
-    init.add_argument("--kind", choices=KINDS)
-    init.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[])
-    init.add_argument("--offline", action="store_true")
+    init.add_argument("--cppstd", choices=STANDARDS, type=int, help="C++ language standard for the new project")
+    init.add_argument("--kind", choices=KINDS, help="Create an application or a library")
+    init.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[],
+        help="Enable an optional integration. Repeat as needed",
+    )
+    init.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
     init.set_defaults(handler=init_command, managed=None)
-    adopt = actions.add_parser("adopt", help="Connect existing Conan and build files")
-    adopt.add_argument("path", nargs="?", type=Path)
-    adopt.add_argument("--backend", choices=BACKENDS)
-    adopt.add_argument("--cppstd", choices=STANDARDS, type=int)
-    adopt.add_argument("--kind", choices=KINDS)
-    adopt.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[])
+    adopt = actions.add_parser("adopt", help="Connect existing Conan and build files",
+        description="Connect existing Conan and build files",
+    )
+    adopt.add_argument("path", nargs="?", type=Path, help="Directory containing the existing project")
+    adopt.add_argument("--backend", choices=BACKENDS, help="Backend of the native project being adopted")
+    adopt.add_argument("--cppstd", choices=STANDARDS, type=int,
+        help="Default C++ standard to record for the project",
+    )
+    adopt.add_argument("--kind", choices=KINDS, help="Record the project as an application or library")
+    adopt.add_argument("--with", dest="features", choices=FEATURES, action="append", default=[],
+        help="Enable an optional integration during adoption. Repeat as needed",
+    )
     adopt.add_argument("--manage-requirements", action="store_true",
                        help="Manage a declarations file already consumed by the recipe")
     adopt.add_argument("--managed", action="store_true", help="Review migration to a generated project")
@@ -49,41 +61,61 @@ def register(commands):
     migration = adopt.add_mutually_exclusive_group()
     migration.add_argument("--apply", metavar="ID", help="Apply a reviewed managed migration")
     migration.add_argument("--rollback", metavar="ID", help="Restore the previous project files")
-    adopt.add_argument("--offline", action="store_true")
+    adopt.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
     adopt.set_defaults(handler=adopt_command)
-    generated = actions.add_parser("generate", help="Generate build files from a managed almond.toml")
+    generated = actions.add_parser("generate", help="Generate build files from a managed almond.toml",
+        description="Generate build files from a managed almond.toml",
+    )
     mode = generated.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Report discrepancies without writing files")
     mode.add_argument("--restore-generated", action="store_true", help="Replace edited files owned by the generator")
     generated.set_defaults(handler=generate_command)
-    ignore = actions.add_parser("add-ignore", help="Add missing generated-file ignore rules")
-    ignore.add_argument("--check", action="store_true")
+    ignore = actions.add_parser("add-ignore", help="Add missing generated-file ignore rules",
+        description="Add missing generated-file ignore rules",
+    )
+    ignore.add_argument("--check", action="store_true", help="Report missing ignore rules without editing the file")
     ignore.set_defaults(handler=ignore_command)
-    feature = actions.add_parser("feature", help="Manage optional project integrations")
+    feature = actions.add_parser("feature", help="Manage optional project integrations",
+        description="Manage optional project integrations",
+    )
     features = feature.add_subparsers(dest="operation", required=True)
-    features.add_parser("status", help="Show enabled optional integrations")
-    feature_enable = features.add_parser("enable", help="Enable an optional integration")
-    feature_enable.add_argument("name", choices=FEATURES)
+    features.add_parser("status", help="Show enabled optional integrations",
+        description="Show enabled optional integrations",
+    )
+    feature_enable = features.add_parser("enable", help="Enable an optional integration",
+        description="Enable an optional integration",
+    )
+    feature_enable.add_argument("name", choices=FEATURES, help="Optional integration to enable")
     feature.set_defaults(handler=feature_command)
-    info = actions.add_parser("info", help="Show the selected project and its lockfiles")
+    info = actions.add_parser("info", help="Show the selected project and its lockfiles",
+        description="Show the selected project and its lockfiles",
+    )
     info.set_defaults(handler=info_command)
-    profile = actions.add_parser("profile", help="Manage named Conan configurations")
+    profile = actions.add_parser("profile", help="Manage named Conan configurations",
+        description="Manage named Conan configurations",
+    )
     profiles = profile.add_subparsers(dest="operation", required=True)
-    profiles.add_parser("list", help="List declared profiles")
-    show = profiles.add_parser("show", help="Show configuration and optionally generate profiles")
-    show.add_argument("name", nargs="?")
-    show.add_argument("--prepare", action="store_true")
-    show.add_argument("--backend", choices=BACKENDS)
+    profiles.add_parser("list", help="List declared profiles", description="List declared profiles")
+    show = profiles.add_parser("show", help="Show configuration and optionally generate profiles",
+        description="Show configuration and optionally generate profiles",
+    )
+    show.add_argument("name", nargs="?", help="Declared profile name, or the project's default")
+    show.add_argument("--prepare", action="store_true", help="Write the generated Conan host and build profiles")
+    show.add_argument("--backend", choices=BACKENDS, help="Backend to use. Defaults to [project].backend")
     add_windows_arguments(show)
-    add = profiles.add_parser("add", help="Declare a named profile")
-    add.add_argument("name")
-    add.add_argument("--compiler", choices=COMPILERS, default="msvc")
-    add.add_argument("--cppstd", type=int, choices=STANDARDS)
+    add = profiles.add_parser("add", help="Declare a named profile", description="Declare a named profile")
+    add.add_argument("name", help="Name of the new profile")
+    add.add_argument("--compiler", choices=COMPILERS, default="msvc", help="Compiler driver, msvc by default")
+    add.add_argument("--cppstd", type=int, choices=STANDARDS,
+        help="Override the project's C++ standard for this profile",
+    )
     add.add_argument("--mode", choices=PROFILE_MODES,
                      help="Build mode (inferred from a standard profile name in schema 2)")
-    add.add_argument("--runtime", choices=RUNTIMES)
-    default = profiles.add_parser("default", help="Select the default profile")
-    default.add_argument("name")
+    add.add_argument("--runtime", choices=RUNTIMES, help="Override the runtime linkage selected by the build mode")
+    default = profiles.add_parser("default", help="Select the default profile",
+        description="Select the default profile",
+    )
+    default.add_argument("name", help="Declared profile to make the project's default")
     profile.set_defaults(handler=profile_command)
     return actions
 

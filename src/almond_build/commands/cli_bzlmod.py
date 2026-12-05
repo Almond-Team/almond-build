@@ -14,14 +14,25 @@ from almond_build.integrations.windows import SetupError
 
 
 def register(actions):
-    parser = actions.add_parser("bzlmod", help="Check or update the Bazel module lock")
+    parser = actions.add_parser("bzlmod", help="Check or update the Bazel module lock",
+        description="Check or update the Bazel module lock",
+    )
     methods = parser.add_subparsers(dest="operation", required=True)
     for action in ("check", "update"):
-        command = methods.add_parser(action)
-        command.add_argument("--offline", action="store_true")
-        command.add_argument("--preview", action="store_true")
-    apply = methods.add_parser("apply")
-    apply.add_argument("identifier")
+        summary = {
+            "check": "Verify that MODULE.bazel.lock matches the module graph",
+            "update": "Produce a candidate Bazel module lock",
+        }[action]
+        command = methods.add_parser(action, help=summary, description=summary)
+        command.add_argument("--offline", action="store_true",
+            help="Use available local tools and cached dependencies",
+        )
+        command.add_argument("--preview", action="store_true", help="Preview the change to MODULE.bazel.lock")
+    apply = methods.add_parser("apply",
+        help="Apply a reviewed Bazel module lock candidate",
+        description="Apply a reviewed Bazel module lock candidate",
+    )
+    apply.add_argument("identifier", help="Candidate ID printed by deps bzlmod update")
     parser.set_defaults(handler=bzlmod_command)
 
 

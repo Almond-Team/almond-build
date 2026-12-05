@@ -15,19 +15,25 @@ from almond_build.integrations.windows import add_windows_arguments
 
 
 def register(commands):
-    env = commands.add_parser("env", help="Inspect and prepare the toolchain")
+    env = commands.add_parser("env", help="Inspect and prepare the toolchain",
+        description="Inspect and prepare the toolchain",
+    )
     actions = env.add_subparsers(dest="action", required=True)
     for action, description in {
         "doctor": "Inspect the Windows toolchain and required tools",
         "tools": "List compatible build utilities without downloading",
         "setup": "Prepare the pinned toolchain for the selected backend",
     }.items():
-        parser = actions.add_parser(action, help=description)
-        parser.add_argument("--backend", choices=("xmake", "bazel"))
-        parser.add_argument("--profile")
-        parser.add_argument("--manifest", type=Path)
-        parser.add_argument("--cache-dir", type=Path)
-        parser.add_argument("--tool", action="append", default=[], metavar="NAME=PATH")
+        parser = actions.add_parser(action, help=description, description=description)
+        parser.add_argument("--backend", choices=("xmake", "bazel"),
+            help="Backend whose required tools to inspect or prepare",
+        )
+        parser.add_argument("--profile", help="Declared project profile used to select toolchain settings")
+        parser.add_argument("--manifest", type=Path, help="Path to the pinned Windows tool manifest")
+        parser.add_argument("--cache-dir", type=Path, help="Directory holding cached tool downloads")
+        parser.add_argument("--tool", action="append", default=[], metavar="NAME=PATH",
+            help="Override an installed executable for this tool. Repeat as needed",
+        )
         parser.add_argument("--offline", action="store_true", help="Use installed or cached tools only")
         parser.add_argument("--json", action="store_true", help="Output a machine-readable report")
         add_windows_arguments(parser)

@@ -106,12 +106,18 @@ OBSERVED = re.compile(r"\b(?:проверен(?:а|о|ы)?|проверили|к
 
 
 def register(actions):
-    parser = actions.add_parser("catalog", help="Find qualified libraries and tools")
-    parser.add_argument("--category")
-    parser.add_argument("--include-unverified", action="store_true")
+    parser = actions.add_parser("catalog", help="Find qualified libraries and tools",
+        description="Find qualified libraries and tools",
+    )
+    parser.add_argument("--category", help="Restrict results to a catalog category")
+    parser.add_argument("--include-unverified", action="store_true",
+        help="Include entries without qualification evidence",
+    )
     commands = parser.add_subparsers(dest="catalog_action")
-    show = commands.add_parser("show", help="Show the evidence for one entry")
-    show.add_argument("name")
+    show = commands.add_parser("show", help="Show the evidence for one entry",
+        description="Show the evidence for one entry",
+    )
+    show.add_argument("name", help="Catalog entry name or alias")
     parser.set_defaults(handler=catalog_command)
 
 

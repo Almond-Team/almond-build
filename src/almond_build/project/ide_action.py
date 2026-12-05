@@ -40,6 +40,9 @@ def run_action(project, args):
 
 
 def main():
+    # IDE build hosts can redirect output to a legacy Windows code page.
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--profile", required=True)
@@ -59,7 +62,4 @@ def main():
 
 
 if __name__ == "__main__":
-    # IDE build hosts can redirect output to a legacy Windows code page.
-    sys.stdout.reconfigure(errors="backslashreplace")
-    sys.stderr.reconfigure(errors="backslashreplace")
     sys.exit(main())

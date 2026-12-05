@@ -42,7 +42,7 @@ def _file(path):
     return path
 
 
-def _vs_installation(explicit_root):
+def visual_studio_installation(explicit_root):
     if explicit_root:
         return Path(explicit_root).resolve(), "explicit"
     vswhere = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
@@ -58,7 +58,7 @@ def _vs_installation(explicit_root):
 
 
 def _msvc(vs_root, selected_toolset):
-    vs_root, source = _vs_installation(vs_root)
+    vs_root, source = visual_studio_installation(vs_root)
     if not selected_toolset:
         default = vs_root / "VC" / "Auxiliary" / "Build" / "Microsoft.VCToolsVersion.default.txt"
         selected_toolset = _file(default).read_text(encoding="utf-8-sig").strip()

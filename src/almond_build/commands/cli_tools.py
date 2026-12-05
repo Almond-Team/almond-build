@@ -19,25 +19,49 @@ from almond_build.integrations.xmake_config import xmake_environment
 
 
 def register(commands):
-    parser = commands.add_parser("tool", help="Run a native tool with the prepared environment")
+    parser = commands.add_parser("tool", help="Run a native tool with the prepared environment",
+        description="Run a native tool with the prepared environment",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("list")
-    run = actions.add_parser("run")
-    run.add_argument("--profile")
-    run.add_argument("--offline", action="store_true")
-    run.add_argument("name")
-    run.add_argument("arguments", nargs=argparse.REMAINDER)
+    actions.add_parser("list",
+        help="List tool names and versions in the pinned manifest",
+        description="List tool names and versions in the pinned manifest",
+    )
+    run = actions.add_parser("run",
+        help="Run a native tool with its prepared build environment",
+        description="Run a native tool with its prepared build environment",
+    )
+    run.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
+    run.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
+    run.add_argument("name", help="Name of a tool from the pinned manifest")
+    run.add_argument("arguments", nargs=argparse.REMAINDER, help="Arguments to pass to the native tool after --")
     parser.set_defaults(handler=tool_command)
 
-    parser = commands.add_parser("qualify", help="Run an Almond Build qualification scenario")
+    parser = commands.add_parser("qualify", help="Run an Almond Build qualification scenario",
+        description="Run an Almond Build qualification scenario",
+    )
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("list")
-    show = actions.add_parser("show")
-    show.add_argument("scenario")
-    run = actions.add_parser("run")
-    run.add_argument("scenario")
-    run.add_argument("arguments", nargs=argparse.REMAINDER)
-    actions.add_parser("report")
+    actions.add_parser("list",
+        help="List the packaged qualification scenarios",
+        description="List the packaged qualification scenarios",
+    )
+    show = actions.add_parser("show",
+        help="Show a qualification scenario and its required inputs",
+        description="Show a qualification scenario and its required inputs",
+    )
+    show.add_argument("scenario", help="Qualification scenario ID from qualify list")
+    run = actions.add_parser("run",
+        help="Execute a qualification scenario",
+        description="Execute a qualification scenario",
+    )
+    run.add_argument("scenario", help="Qualification scenario ID from qualify list")
+    run.add_argument("arguments", nargs=argparse.REMAINDER,
+        help="Arguments forwarded to the selected scenario after --",
+    )
+    actions.add_parser("report",
+        help="Show where the qualification results are recorded",
+        description="Show where the qualification results are recorded",
+    )
     parser.set_defaults(handler=qualify_command)
 
 

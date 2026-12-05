@@ -13,9 +13,14 @@ from almond_build.integrations.windows import SetupError
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="almond", description=__doc__)
-    parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
-    parser.add_argument("--workspace", type=Path, help="Workspace from which to run the selected command")
+    parser = argparse.ArgumentParser(
+        prog="almond", description="Prepare, build, test, and package C++ projects with Conan and Xmake or Bazel.",
+        epilog="Example: almond --workspace ./demo build project. Run almond COMMAND --help for command options.",
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}",
+                        help="Print the installed Almond Build version and exit")
+    parser.add_argument("--workspace", type=Path,
+                        help="Start project discovery at this directory instead of the current directory")
     commands = parser.add_subparsers(dest="command")
     cli_environment.register(commands)
     cli_project.register(commands)
