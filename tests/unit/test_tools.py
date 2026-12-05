@@ -119,11 +119,12 @@ class ToolSelectionTests(unittest.TestCase):
         cache = self.root / "cache"
         launcher = self.root / "bazelisk.exe"
         launcher.write_bytes(self.content)
+        launcher_path = str(launcher.resolve())
         entry = {**self.entry, "url": "https://example.invalid/bazel.exe"}
         home = self.root / "bazelisk-home"
 
         def fake_bazelisk(arguments, *, environment, timeout):
-            self.assertEqual(arguments, [str(launcher), "--version"])
+            self.assertEqual(arguments, [launcher_path, "--version"])
             self.assertEqual(environment["USE_BAZEL_VERSION"], entry["version"])
             self.assertEqual(environment["BAZELISK_VERIFY_SHA256"], entry["sha256"])
             for destination, content in (
@@ -145,7 +146,7 @@ class ToolSelectionTests(unittest.TestCase):
         self.assertEqual(offline["bazel"], online["bazel"])
         command = tools.bazel_command(offline, cache, entry)
         self.assertEqual(command["kind"], "bazelisk")
-        self.assertEqual(command["path"], str(launcher))
+        self.assertEqual(command["path"], launcher_path)
         launch.assert_called_once()
 
     def test_installed_bazel_runs_directly_without_preparing_bazelisk(self):
@@ -160,7 +161,7 @@ class ToolSelectionTests(unittest.TestCase):
             for offline in (False, True):
                 selected = tools.prepare_tools(entries, cache, {}, offline=offline)
                 self.assertEqual(tools.bazel_command(selected, cache, entry), {
-                    "kind": "bazel", "path": str(executable), "environment": {},
+                    "kind": "bazel", "path": str(executable.resolve()), "environment": {},
                 })
                 self.assertEqual(selected["bazel"]["source"], "PATH")
                 self.assertNotIn("bazelisk", selected)
@@ -175,5 +176,5 @@ class ToolSelectionTests(unittest.TestCase):
                           side_effect=lambda name: str(executable) if name == "bazel" else None), \
              patch.object(tools, "run_tool", side_effect=AssertionError("Running a discovery candidate")):
             selected = tools.discover_tools(entries, self.root / "cache", {})
-        self.assertEqual(selected["bazelisk"]["path"], str(executable))
+        self.assertEqual(selected["bazelisk"]["path"], str(executable.resolve()))
         self.assertIsNone(selected["bazel"]["path"])
