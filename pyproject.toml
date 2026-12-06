@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "almond-build"
-version = "0.3.1"
+version = "0.4.0"
 description = "Shared C++ build integration for the Almond ecosystem"
 readme = "README.md"
 requires-python = ">=3.11"
