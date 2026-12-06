@@ -1,19 +1,27 @@
 # Воспроизведение тестов в Debian 12 под QEMU
 
+## Введение
+
 Linux-проверки можно выполнить на Windows x64 в двух гостевых системах Debian. Скрипты запускаются внутри гостя и проверяют реальные ELF-бинарники и Linux runtime. QEMU TCG эмулирует процессор программно, поэтому этим способом можно запустить AArch64 на машине x86‑64. Это стенд для квалификационных примеров. Подготовка общего Linux workspace для продуктов Almond описана как отдельная задача. [Санитайзеры и проверенные версии](../guides/instrumentation.md#квалификация-санитайзеров-на-linux) · [Открытые проверки](../qualification/open-qualification.md)
+
+## Конфигурации гостя
 
 | Гость | Что проверяется | Инструменты в проверенном прогоне |
 | --- | --- | --- |
 | Debian 12 x86‑64 | Conan-пакеты MSan, TSan и LSan, отдельные DFSan и TySan, CPU-симуляция CodSpeed | Clang и compiler-rt 22.1.8, Conan 2.34.0, GCC 12, CodSpeed 5.8.1 |
 | Debian 12 AArch64 | HWASan и отчёт `tag-mismatch` | Ядро Linux 6.1 с tagged-address ABI, Clang, compiler-rt и LLD 16.0.6 |
 
-## Подготовка на Windows
+## Воспроизведение
+
+Подготовьте образ и отдельный диск гостя, передайте файлы примера, установите требуемый тулчейн и сохраните журналы из гостя после прогона.
+
+### Подготовка на Windows
 
 Из корня репозитория подготовьте QEMU для Windows с `qemu-img.exe`, `qemu-system-x86_64.exe`, `qemu-system-aarch64.exe` и прошивкой `share/edk2-aarch64-code.fd`. В проверенном прогоне использовался распакованный QEMU 11.1.0 в `build/tools/qemu/20260811/bin`. Ниже этот путь указан как пример. Для другой установки замените значение `$qemu`. Понадобятся Python 3 и клиент OpenSSH Windows с `ssh.exe`, `ssh-keygen.exe` и `scp.exe`. [Загрузки QEMU](https://www.qemu.org/download/#windows)
 
 Из каталога Debian Bookworm загрузите `debian-12-genericcloud-amd64.qcow2`, `debian-12-genericcloud-arm64.qcow2` и соответствующий `SHA512SUMS`. Сохраните их в `build/tools/linux-qualification/debian12/`. Для повторения прогона с тем же ядром храните исходные образы вместе с их контрольными суммами. Каталог `latest` обновляется. [Образы Debian 12](https://cloud.debian.org/images/cloud/bookworm/latest/)
 
-### Создание гостя
+#### Создание гостя
 
 Выберите `amd64` или `arm64` и новый каталог для диска гостя. Базовый образ будет использован для чтения, изменения запишутся в отдельный `qcow2`.
 
@@ -88,7 +96,7 @@ cd.close()
 if ($LASTEXITCODE) { throw 'NoCloud seed creation failed' }
 ```
 
-### Запуск и передача исходников
+#### Запуск и передача исходников
 
 Используйте свободный порт на loopback. Следующая команда занимает свою консоль до выключения Debian. Подключайте диск NoCloud как второй VirtIO-диск. В проверенных cloud-образах этот вариант позволил cloud-init прочитать конфигурацию при первой загрузке.
 
@@ -134,7 +142,7 @@ if ($LASTEXITCODE) { throw 'Fixture extraction failed' }
 & ssh.exe @ssh -p $port $guest
 ```
 
-## Подготовка инструментов внутри гостя
+### Подготовка инструментов внутри гостя
 
 В x86‑64 госте установите базовый toolchain, Clang 22 из репозитория LLVM для Bookworm и соответствующий compiler-rt. В проверенном прогоне пакеты LLVM пришли из ветки `llvm-toolchain-bookworm-22`. Для этого шага нужен доступ к репозиториям Debian, LLVM и PyPI из гостя. [Пакеты LLVM для Debian](https://apt.llvm.org/)
 
@@ -159,7 +167,7 @@ sudo apt-get update
 sudo apt-get install -y g++ python3 clang-16 libclang-rt-16-dev lld-16 llvm-16
 ```
 
-## Запуск тестов
+### Запуск тестов
 
 Выполняйте команды из `~/fixture`. На x86‑64 запустите проверки Conan-пакетов и двух отдельных runtime. Используйте свежие каталоги `--work` для результатов.
 
@@ -183,7 +191,7 @@ python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang
 
 Для CodSpeed подготовьте Linux x86‑64 runner 5.8.1 внутри первого гостя. Запуск из руководства по бенчмаркам собирает пример через GCC, один раз подготавливает CPU-симуляцию и выполняет контрольный прогон без сети и отправки результатов. Проверьте `codspeed_checksum=87392256` и ненулевой счётчик инструкций в Callgrind-профиле с символом `scalar`. [Релиз CodSpeed Runner 5.8.1](https://github.com/CodSpeedHQ/codspeed/releases/tag/v5.8.1) · [Команда локального запуска](../guides/benchmarking.md#codspeed-на-c-примере)
 
-## Сохранение результатов
+### Сохранение результатов
 
 Скопируйте `linux-sanitizers.json` и `extended-sanitizers.json` на Windows вместе с журналами контрольных запусков. Например, для x86‑64 гостя выполните во второй консоли следующие команды с теми же `$ssh`, `$port` и `$guest`.
 
@@ -196,3 +204,7 @@ if ($LASTEXITCODE) { throw 'Could not copy guest reports' }
 ```
 
 Для AArch64 в архив положите `results-hwasan/`. Для CodSpeed сохраните каталог `codspeed-profile/` и вывод процесса. Чтобы установить причину сбоя загрузки, посмотрите `serial.log` на Windows. Для сбоя санитайзера сопоставьте `build.log`, `clean.log` и `diagnostic.log` с выбранным компилятором и runtime.
+
+## Ограничения
+
+TCG проверяет выполнение тестовых ELF-программ в выбранном госте. Измерения времени под эмуляцией относятся к этой среде. Для HWASan нужны AArch64, поддержка tagged-address ABI и указанный LLD. Рабочая среда Linux для продуктов Almond остаётся отдельной задачей. [Условия завершения](../qualification/open-qualification.md#интеграции-продуктов-и-платформы)

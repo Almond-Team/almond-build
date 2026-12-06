@@ -1,6 +1,8 @@
 # Квалификация сборки и решений Windows
 
-Проверенная среда — Windows 11 23H2 x64, SDK 10.0.26100.0, MSVC 19.52.37029 с toolset 14.52.37025 и MSVC STL 202609, clang-cl 23.1.0, Conan 2.34.0, Xmake 3.1.2, Bazel 9.2.0 и `rules_cc` 0.2.25. Для Windows 10 нужен отдельный нативный прогон. [Квалификация Windows и SDK](windows-qualification.md)
+## Среда и объём проверки
+
+Проверенная среда — Windows 11 23H2 x64, SDK 10.0.26100.0, MSVC 19.52.37029 с toolset 14.52.37025 и MSVC STL 202609, clang-cl 23.1.0, Conan 2.34.0, Xmake 3.1.2, Bazel 9.2.0 и `rules_cc` 0.2.25. [Квалификация Windows и SDK](windows-qualification.md)
 
 ## Именованные модули
 
@@ -18,8 +20,6 @@
 Под clang-cl Bazel вызывает `clang-scan-deps.exe` из выбранной установки LLVM. Сканер записывает граф P1689 и зависимости заголовков в `.d`, а компилятор создаёт PCM и OBJ за один проход. Подтвердили, что действие линковки C++23 использует `link.exe` из выбранного Conan-профиля. [Именованные модули Clang](https://clang.llvm.org/docs/StandardCPlusPlusModules.html)
 
 Импорт обычного Conan-пакета в Bazel прошёл в новом корне сборки. Архивы, восстановленные через `conan cache restore` из пакетов без исходников производителя, связались с потребителем. В профиле MSVC C++20 Debug цель `//:module_consumer` собрала интерфейс из установленного Conan-пакета и успешно запустилась. Карта линковки MSVC содержит одно определение функции `almond_qual_value` из `qualification.obj`.
-
-`tests/qualification/verify_xmake.py` воспроизводит чистый и инкрементальный сценарии по двум указанным Conan-профилям. В Bazel именованный модуль проверяется целью `//:importer` из `examples/qualification/builtin-bazel` с `--experimental_cpp_modules`. Тот же флаг нужен для `//:module_consumer` из примера BazelDeps.
 
 ## Стандартный модуль и header units
 
@@ -41,3 +41,16 @@
 ## Отладка решений
 
 В профилях MSVC C++20 Debug и RelWithDebInfo собрали четыре решения с Conan-модулем и тестовой DLL в отдельном каталоге. Для каждого EXE сверили GUID и возраст PDB с записью CodeView. LLDB получил рабочий каталог и PATH из вычисленных свойств `.vcxproj`, остановился в `main.cpp` для Xmake или `module_main.cpp` для Bazel. Все четыре приложения загрузили DLL и вернули код 0. У обоих RelWithDebInfo EXE подтверждена неинкрементальная линковка.
+
+## Воспроизведение
+
+`tests/qualification/verify_xmake.py` воспроизводит чистый и инкрементальный сценарии по двум указанным Conan-профилям. В Bazel именованный модуль проверяется целью `//:importer` из `examples/qualification/builtin-bazel` с `--experimental_cpp_modules`. Тот же флаг нужен для `//:module_consumer` из примера BazelDeps.
+
+```powershell
+almond qualify show xmake
+almond qualify show module-features
+```
+
+## Границы проверки
+
+Матрица именованных модулей охватывает сборку и запуск чистых и инкрементальных конфигураций Debug. Интерактивные действия IDE и проверки отладки имеют собственные профили, указанные в соответствующих разделах. Для Windows 10 требуется отдельный нативный прогон.

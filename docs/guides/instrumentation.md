@@ -1,5 +1,7 @@
 # Санитайзеры и покрытие на Windows x64
 
+## Введение
+
 [Квалификационный пример](../../examples/qualification/instrumentation/consumer/main.cpp) запускает один набор контрольных сценариев через Xmake и Bazel. Оба сборщика получают один Conan-граф. Общая библиотека содержит два независимых контрольных вызова, а внешняя библиотека примера подключается как отдельный пакет.
 
 ## Профили и границы
@@ -13,6 +15,8 @@
 | `coverage` | clang-cl | `RelWithDebInfo`, `/MD` в CI, инструменты и библиотека профилирования из выбранного LLVM. |
 
 Профили clang-cl с ASan используют release CRT, поскольку закреплённый драйвер отклоняет отладочный CRT с ASan. MSan, TSan, LSan, HWASan, DFSan и TySan явно отклоняются на текущих Windows x64 toolchain с указанием выбранного компилятора. [MSVC ASan](https://learn.microsoft.com/en-us/cpp/sanitizers/asan) · [Runtime clang-cl](https://clang.llvm.org/docs/UsersManual.html#finding-clang-runtime-libraries)
+
+### Граница инструментирования Conan
 
 Режим задаётся в Conan host-профиле. Флаги получает верхний рецепт и пакеты, явно включённые через `--instrument-package ИМЯ`. Добавляйте пакеты с рецептами, которые применяют флаги Conan в своих действиях сборки. Для указанных пакетов `user.almond:instrumentation` входит в `package_id`. Build-профиль и исключённые пакеты сохраняют свои базовые настройки. В `instrumentation.json` записаны точные Conan references, package ID и применённый режим. Заголовки стороннего пакета могут компилироваться в инструментированном потребителе, даже если его архив собран в базовом режиме. [Модель Conan package ID](https://docs.conan.io/2/reference/conanfile/methods/package_id.html)
 
@@ -32,6 +36,8 @@ $profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles --pr
 
 Для отдельного режима измените `--mode` и `--compiler` по таблице. `--check-cache` на clang-cl с `/MT` проверяет обычную сборку, ASan, UBSan и ASan+UBSan при одинаковых остальных настройках. Сначала запросы `--build=never` подтверждают отсутствие нужного бинарника при заполненном обычном кеше. После сборки выбранных вариантов все четыре пакета повторно разрешаются из одного Conan home.
 
+### Результаты и символизация
+
 В `report/xmake/` и `report/bazel/` лежат журналы контрольных запусков и пары EXE/PDB в `symbols/`. Проверка сверяет GUID и Age в CodeView и PDB и требует номер строки в отчёте санитайзера. Для повторной символизации сохраните PDB рядом с соответствующим EXE и используйте `llvm-symbolizer` из LLVM, которым выбран инструментальный профиль. Генераторы решений добавляют путь к runtime ASan в окружение отладчика. [Генерация решений](solutions.md)
 
 ## Сбор и экспорт покрытия
@@ -39,6 +45,8 @@ $profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles --pr
 Запустите те же команды с `--compiler clang-cl --mode coverage --runtime dynamic`, новым `--work` и без `--check-cache`. Каждый тестовый процесс пишет собственный файл через `LLVM_PROFILE_FILE` с подстановкой `%p`. Входная ведомость фиксирует конфигурацию, SHA-256 бинарника и сырых профилей. Объединение проверяет пригодность входов через `llvm-profdata` и передаёт результат тому же бинарнику через `llvm-cov`. Профили от другого EXE или IR-инструментирования для PGO отклоняются с указанием причины. [Source-based coverage в LLVM](https://clang.llvm.org/docs/SourceBasedCodeCoverage.html)
 
 В `report/{xmake,bazel}/coverage/coverage.json` сохраняются счётчики строк, функций и правила исключения. Проверка требует покрытия обеих веток примера и исключения внешнего `external/coefficient.hpp`. Повторный экспорт выполняется с теми же EXE и ведомостью входов.
+
+### Пример повторного экспорта
 
 ```powershell
 & $python -B scripts/llvm_coverage.py --selection $profile.profiles.selection `
@@ -64,6 +72,8 @@ $profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles --pr
 
 Тестовый Conan-рецепт включает режим инструментирования в `package_id` как опцию. При заполненном обычном кеше каждая из трёх проверок `--build=never` сначала обнаруживает отсутствующий бинарник. После `conan create` тот же запрос разрешает нужную конфигурацию из кеша. Скрипт проверяет экспорт `almond_sanitizer_probe` из упакованной ELF-библиотеки, запуск её потребителя и разные идентификаторы всех четырёх вариантов.
 
+### Воспроизведение в Debian
+
 Запускайте проверки из корня репозитория в соответствующем госте. Используйте свежие каталоги `--work` и Python из окружения Conan для первой команды.
 
 ```bash
@@ -71,5 +81,7 @@ python3 -B tests/qualification/verify_linux_sanitizers.py --clang clang++-22 --w
 python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang++-22 --mode dataflow --mode type --work build/q/linux-x64
 python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang++-16 --linker ld.lld-16 --mode hwaddress --work build/q/linux-arm64
 ```
+
+### Ограничения тулчейна и ABI
 
 Для HWASan связка Clang 16 и GNU ld на этом Debian дала `SIGILL` в начале `main`. Замена линковщика на LLD 16 дала успешный контрольный запуск и отчёт `tag-mismatch`. В госте x86_64 HWASan сообщил об отсутствии нужного tagged-address ABI. JSON-отчёты сохраняют цель, версию Clang, архив runtime и его SHA-256. [HWASan](https://clang.llvm.org/docs/HardwareAssistedAddressSanitizer.html) · [DFSan](https://clang.llvm.org/docs/DataFlowSanitizer.html) · [TySan](https://clang.llvm.org/docs/TypeSanitizer.html)

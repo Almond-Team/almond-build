@@ -1,6 +1,10 @@
 # Команда Almond Build
 
+## Введение
+
 `almond` подготавливает проект C++, разрешает зависимости через Conan и запускает Xmake или Bazel с выбранным профилем.
+
+Параметры всех команд приведены в отдельном справочнике. В PowerShell порядок аргументов можно проверить через `almond --help` и `almond <группа> <команда> --help`. [Справочник CLI](../reference/cli.md)
 
 ## Установка
 
@@ -30,7 +34,7 @@ almond --version
 Подставьте версию опубликованного релиза. `pip` загрузит wheel и установит его вместе с зависимостями в `venv`.
 
 ```powershell
-$version = '0.1.0'
+$version = Read-Host 'Версия опубликованного релиза без v'
 $wheel = "https://github.com/Almond-Team/almond-build/releases/download/v${version}/almond_build-${version}-py3-none-any.whl"
 $cliEnv = Join-Path $env:LOCALAPPDATA 'Almond\cli'
 python -m venv $cliEnv
@@ -40,16 +44,9 @@ $env:Path = "$cliScripts;$env:Path"
 almond --version
 ```
 
-### Публикация релиза
+## Примеры
 
-Создайте тег `v<версия>` на коммите с workflow и той же версией в `pyproject.toml`. Отправка тега запускает GitHub Actions. Workflow собирает wheel, проверяет установку и запуск `almond` в чистом `venv` на Windows x64, затем прикрепляет проверенный файл к GitHub Release. [Workflow выпуска CLI](../../.github/workflows/release-cli.yml)
-
-```powershell
-git tag -a v0.1.0 -m 'Almond Build 0.1.0'
-git push origin v0.1.0
-```
-
-## Первая сборка
+### Первая сборка
 
 Выполните команды из каталога, где хотите создать тестовый проект. `project init` по умолчанию создаёт `almond.toml` со `schema = 2` и генерирует из него файлы сборки. Добавьте `--also-backend bazel` для второго сборщика.
 
@@ -82,7 +79,7 @@ almond --workspace .\demo-native build
 
 `almond env doctor` показывает обнаруженные компиляторы и SDK, а `almond env tools` — доступные сборочные инструменты. Передайте `--offline` для повторного запуска с заполненным локальным кешем. Для проекта Bazel заранее подготовьте кеш сборщика и кеш репозиториев для выбранного реестра.
 
-## Профили проекта
+### Профили проекта
 
 `almond.toml` хранит стандарт, сборщик и именованные конфигурации. CLI ищет его вверх от текущего каталога или от каталога `almond --workspace <путь>`. [Все поля манифеста, настройки инструментов и локальные переопределения](../reference/almond-toml.md)
 
@@ -98,7 +95,7 @@ almond project profile default clang-release
 
 В `schema = 2` стандартные профили получают `mode` из точного имени, если поле отсутствует. Явное значение имеет приоритет. Для произвольного имени укажите `--mode` при добавлении профиля. В `schema = 1` и нативном манифесте отсутствующий `mode` означает `debug` для любого имени. [Примеры профилей и переход между схемами](managed-project.md#инициализация-и-переход)
 
-## Подключение существующего проекта
+### Подключение существующего проекта
 
 Сначала подключите генераторы Almond Build в Conan-рецепте и их метаданные в файлах сборщика. Затем зарегистрируйте проект командой `project adopt`. В руководстве ниже приведены проверенные примеры `conanfile.py`, `xmake.lua`, `BUILD.bazel` и `MODULE.bazel` с одной зависимостью Eigen. [Пошаговое подключение Xmake и Bazel](cli-adopt.md)
 
@@ -106,7 +103,7 @@ almond project profile default clang-release
 
 Опции `--with agents`, `--with graphify` и `--with openspec` подключают дополнительные интеграции. Их также можно включить через `project feature enable <feature>`. Для OpenSpec используется его установленная команда. `project add-ignore --check` показывает план изменений. Команда `project add-ignore` добавляет правила перед пользовательскими, поэтому исключения в их существующем порядке сохраняются. Содержимое `vendor/` доступно Git и исключается из индекса при включённом Graphify.
 
-## Зависимости
+### Зависимости
 
 ```powershell
 almond deps catalog --category blas-lapack
@@ -132,7 +129,7 @@ almond deps lock apply $candidate.id
 
 `deps editable add <git-url> --conan-ref name/version` добавляет Git submodule в checkout. `deps editable enable` и `disable` переключают источник в локальном кеше. `deps editable update <name> --commit <sha> --preview` показывает Git-коммит и изменения Conan. Кандидат применяется через `deps lock apply <id>`.
 
-## Сборка и решения
+### Сборка и решения
 
 `almond build` подготавливает закреплённые зависимости и собирает проект. `almond compile project` запускает штатную компиляцию и линковку уже подготовленного проекта. `almond compile database` сохраняет базу команд компиляции. `almond compile trace` записывает MSVC Build Insights или Clang time trace. `almond compile cache status` показывает статистику доступного кеша компиляции.
 
@@ -173,7 +170,7 @@ almond ide open rider --launch smoke --solution-dir .
 
 Проверенные конфигурации и результаты нативных запусков описаны в отчёте. [Квалификация Almond CLI](../qualification/cli-qualification.md)
 
-## Квалификация, измерения и поставка
+### Квалификация, измерения и поставка
 
 В checkout Almond Build `almond qualify list` показывает доступные сценарии, а `almond qualify show <сценарий>` — входы нативного сценария. В `almond qualify run <сценарий> -- <аргументы>` можно указать собственный каталог `--work` или `--output`. `almond qualify report` показывает результаты запусков и пути к журналам. Успешная проверка наличия SDK сама по себе подтверждает только обнаружение. Для выполнения вычислений ориентируйтесь на отчёт конкретного сценария и проверенную конфигурацию устройства.
 
@@ -181,33 +178,12 @@ almond ide open rider --launch smoke --solution-dir .
 
 `almond package create` собирает пакет по закреплениям выбранного профиля. Для управляемого проекта сборщик упаковки берётся из `package.backend` в `almond.toml`. `package verify --consumer <путь>` проверяет пакет независимым Conan test package. `package bundle` сохраняет архив кеша, runtime-файлы, символы, lock-файлы, SBOM и манифест. `package replay --consumer <путь>` поднимает отдельный кеш и сверяет закреплённые идентификаторы пакетов.
 
-## Матрица команд
+## Ограничения
 
-Перед группой команд можно указать `--workspace <путь>`. Сборочные команды используют профиль проекта. `--profile <имя>` выбирает профиль, `--backend <сборщик>` выбирает один из включённых сборщиков управляемого проекта, а `--offline` использует подготовленный кеш. `--help` показывает параметры выбранной команды.
+- Для сборки вне сети сначала подготовьте утилиты, Conan-пакеты и, при использовании Bazel, кеш реестра модулей.
+- Активный профиль определяет тулчейн, стандарт, CRT и диагностический runtime. Поддержку конкретного режима проверяйте по матрице квалификации.
+- Нативные сценарии `almond qualify` требуют рабочую копию Almond Build с её тестами. [Совместимость Windows](../qualification/windows-qualification.md) · [Инструментирование](instrumentation.md)
 
-| Группа | Команды после `almond` |
-| --- | --- |
-| `env` | `doctor`, `tools`, `setup` |
-| `project` | `init [путь] [--native\|--managed] --cppstd {20,23} --backend {xmake,bazel} [--also-backend <сборщик>] --kind {app,library}`, `adopt [путь]`, `adopt --managed --manifest <файл> [--apply <id>]`, `adopt --managed --rollback <id>`, `generate [--check\|--restore-generated]`, `info`, `add-ignore [--check]`, `feature status`, `feature enable <graphify\|openspec\|agents>` |
-| `project profile` | `list`, `show <имя> [--prepare]`, `add <имя>`, `default <имя>` |
-| `deps` | `list`, `graph`, `check`, `sync [--build-missing]`, `add <reference>`, `remove <имя>`, `options show`, `options set <имя>=<значение>`, `update [имя] [--to <reference>] [--preview]` |
-| `deps catalog` | `catalog [--category <категория>] [--include-unverified]`, `catalog show <имя>` |
-| `deps lock` | `create`, `check`, `apply <id>` |
-| `deps bzlmod` | `check`, `update`, `apply <id>` |
-| `deps remote` | `list`, `add <имя> <url>`, `login <имя>` |
-| `deps vendor` | `list`, `add <путь> [--import]`, `sync [имя]`, `update <имя> [--from <путь>] [--preview]` |
-| `deps editable` | `add <url> --conan-ref <reference> [--path <путь>]`, `status`, `sync [имя]`, `enable [имя]`, `disable [имя]`, `update <имя> --commit <sha> [--preview]` |
-| `build` | `build` или `build project`, `configure`, `targets`, `run --launch <имя>` или `run [--target <цель>] -- <аргументы>`, `install [--prefix <путь>]`, `clean` |
-| `compile` | `project`, `database [--target <цель>]`, `trace [--target <цель>]`, `shaders [--source <файл>] [--target <цель>]`, `cache status` |
-| `ide` | `generate <rider\|visual-studio>` и `open <rider\|visual-studio>` с `[--launch <имя>] [--solution-dir <каталог>]` |
-| `test` | `list`, `run [--filter <выражение>]`, `sanitize --kind <режим>`, `fuzz --target <цель> -- <аргументы>`, `coverage run [--binary <EXE>]`, `coverage report -- <аргументы>` |
-| `quality` | `format [--fix]`, `lint`, `analyze [--database <путь>]`, `docs [--config <файл>]` |
-| `perf bench` | `run`, `baseline <имя>`, `report`, `prepare-report`, `prepare`, `probe`, `publish`. Для вызова с параметрами можно использовать `--`, например `bench probe -- --host <url> --output <путь>`. |
-| `perf profile` | `capture --binary <EXE> [--pdb <PDB>] -- <аргументы>`, `report -- <аргументы>` |
-| `perf optimize` | `optimize <lto\|pgo\|spgo> [--target <цель>]` |
-| `inspect` | `binary <путь>`, `symbols <путь>`, `ir --target <цель>` |
-| `package` | `create`, `verify --consumer <путь>`, `bundle`, `sbom`, `replay --consumer <путь>`, `cache export <архив>`, `cache import <архив>` |
-| `qualify` | `list`, `show <сценарий>`, `run <сценарий> -- <аргументы>`, `report` |
-| `tool` | `list`, `run <имя> -- <аргументы>` |
+## Справочник команд
 
-Для `test sanitize` выбирайте профиль с доступным runtime выбранного санитайзера. `test fuzz` запускает объявленную сборщиком цель. `test coverage run` использует clang-cl. С `--binary` команда записывает входной манифест для уже собранного инструментированного EXE. Этот манифест, `selection.json` из профиля покрытия и тот же EXE передаются в `test coverage report`. Для `perf optimize` и `inspect ir` используйте цели, в которых проект объявляет нужные флаги и артефакты.
+Полный синтаксис, позиционные аргументы, флаги, значения по умолчанию и условия записи приведены в [справочнике CLI](../reference/cli.md). Поля манифеста и приоритеты переопределений описаны отдельно. [Справочник `almond.toml`](../reference/almond-toml.md)

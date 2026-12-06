@@ -1,5 +1,7 @@
 # Дополнительная диагностика Windows
 
+## Введение
+
 Квалификационные исходники находятся в `examples/qualification/analysis` и `examples/qualification/optional`. Блокирующие проверки clang-tidy — сужение, умножение до расширения и Clang Static Analyzer. Диагностики указателей, выравнивания, SIMD, readability и cppcoreguidelines доступны в отчёте. Локальное исключение содержит конкретную проверку и причину.
 
 ## Статический анализ
@@ -13,6 +15,8 @@
 | PVS-Studio | `pvs-discovery` сообщает о найденном CLI, недоступном пути и отсутствии явно указанного файла лицензии. Проверка факта запуска лицензируемого анализатора проводится отдельно |
 
 Cppcheck подготовлен из официального Windows MSI 2.22.0, SHA‑256 `3929162bab7e71d1b9b18708ec054fb0188bfc8ea1660979ed95837f5a9f547b`. Режим `msiexec /a` извлекает файлы в кеш проекта. Для IWYU использованы пакеты MSYS2 clang64 0.27 и совместимые библиотеки Clang/LLVM 23.1.6, извлечённые в тот же кеш. Оба инструмента выбираются путём к EXE. [Cppcheck 2.22.0](https://github.com/danmar/cppcheck/releases/tag/2.22.0) · [IWYU в MSYS2](https://packages.msys2.org/packages/mingw-w64-clang-x86_64-include-what-you-use)
+
+### Примеры запуска анализаторов
 
 ```powershell
 python -B tests/qualification/verify_analysis.py --tool tidy --work build/q/tidy-check
@@ -42,12 +46,16 @@ $build = 'conan build "{0}" -of "{0}" -pr:h "{1}/host.profile" -pr:b "{1}/build.
 
 Debugging Tools извлекаются в `build/tools/` из подписанного официального SDK. Режим подготовки `winsdksetup.exe /layout <каталог> /features OptionId.WindowsDesktopDebuggers` загружает пакет. `msiexec /a` извлекает подписанный x64 MSI с DLL. Вариант установки компонента через тот же официальный инсталлятор применяется по выбору пользователя. [Debugging Tools](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/debugger-download-tools) · [Режим извлечения SDK](https://learn.microsoft.com/en-us/gaming/gdk/docs/gdk-dev/console-dev/usingwithoutinstall/extract-setup-payload)
 
+### Пример проверки памяти
+
 ```powershell
 python -B tests/qualification/verify_heap.py --work build/q/heap-check --appverif "$env:WINDIR/System32/appverif.exe" `
     --gflags "$debuggers/gflags.exe" --cdb "$debuggers/cdb.exe" --umdh "$umdhTools/umdh.exe"
 ```
 
 Скрипт настраивает Application Verifier, полный PageHeap и UST по имени собственного уникального EXE. До включения он проверяет отсутствие ключа IFEO для этого имени. После запуска или ошибки возвращает исходное состояние и записывает снимки до, во время и после проверки. UMDH из Windows 11 SDK воспроизвёл документированный дефект с сообщением о переполнении базы. Переносимый UMDH из Windows 10 SDK 10.0.19041.5609 сохранил оба снимка и разницу в 131124 байта с учётом метаданных CRT. В разнице указаны совпадающий PDB и строка `heap_growth.cpp`. [Дефект UMDH](https://learn.microsoft.com/en-us/troubleshoot/windows/win32/umdh-windows-11-sdk-not-work-fine)
+
+### Ручное измерение Visual Studio
 
 Для Visual Studio Memory Usage укажите в параметрах отладки локального C++-проекта EXE из `heap.json` и аргументы `--snapshot-gates "<абсолютный путь к новому каталогу>"`. Оставьте PDB рядом с EXE. Запустите процесс под отладчиком и включите Heap Profiling на вкладке Memory Usage панели Diagnostic Tools. Если Visual Studio запрашивает перезапуск, повторите запуск до первого снимка. [Visual Studio Memory Usage](https://learn.microsoft.com/en-us/visualstudio/profiling/memory-usage)
 
@@ -65,6 +73,8 @@ Trompeloeil проверяет контракт через явный mock-кл�
 
 `python -B tests/qualification/verify_fuzz.py --work build/q/fuzz-check` собирает собственный численный тест через clang-cl, ASan, libFuzzer и `/MD`. Прогон ограничен количеством итераций и временем. Контрольная ошибка включается только для тестового примера. Найденный однобайтовый вход, команда воспроизведения, хеш EXE и идентичность PDB записываются в отчёт.
 
+### Результаты FuzzTest
+
 FuzzTest 2026-06-29 проверен на Windows x64 в отдельном примере с GoogleTest и C++20.
 
 | Компилятор | Режим | Результат |
@@ -74,5 +84,9 @@ FuzzTest 2026-06-29 проверен на Windows x64 в отдельном пр
 | clang-cl 23.1.0 | FuzzTest с покрытием | Самостоятельная квалификация для `FUZZTEST_FUZZING_MODE=ON` |
 
 В режиме с покрытием проект использует флаги Clang SanitizerCoverage `inline-8bit-counters` и `trace-cmp` вместе с ASan. [Проверка компилятора](https://github.com/google/fuzztest/blob/2026-06-29/CMakeLists.txt#L23-L36) · [Флаги FuzzTest](https://github.com/google/fuzztest/blob/2026-06-29/cmake/FuzzTestFlagSetup.cmake)
+
+## Ограничения
+
+Результат обнаружения PVS-Studio говорит о доступности его установки. Для квалификации анализатора нужен запуск с подходящей лицензией. Для CodeQL отдельно подтверждаются право использования и охват скомпилированных единиц трансляции.
 
 WinAFL остаётся отдельной возможностью для собственного Windows-компонента с детерминированным вычислительным входом. Перед включением требуется подтвердить работу выбранного инструментирования на версии Windows и архитектуре потребителя, повторный запуск чистых итераций и ограничение длительности. Базовые тесты используют libFuzzer. [WinAFL](https://github.com/googleprojectzero/winafl)

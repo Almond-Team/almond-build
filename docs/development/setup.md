@@ -1,5 +1,11 @@
 # Настройка рабочей копии Almond Build
 
+## Введение
+
+Подготовьте checkout, чтобы запускать локальные изменения CLI, проверить их модульными тестами и собрать устанавливаемый пакет.
+
+## Окружение и модульные тесты
+
 Выберите Python 3.11 или новее. Для повседневной разработки используйте Python 3.12, как в квалификационном CI. Из корня рабочей копии выполните в PowerShell.
 
 ```powershell
@@ -13,6 +19,8 @@ python tools/setup_dev.py
 Повторите команду после изменения деклараций зависимостей или после сбоя установки. При смене версии Python перенесите прежнюю `.venv` в отдельный каталог и запустите подготовку выбранным интерпретатором. Чтобы обращаться к `almond` по имени, активируйте окружение в текущей оболочке или добавьте его каталог скриптов в PATH этого сеанса.
 
 Для нативной сборки подготовьте выбранный backend командой `almond env setup` из рабочей копии проекта-потребителя. Сценарии квалификации доступны из checkout Almond Build через `almond qualify list` и `almond qualify show <сценарий>`. [Подготовка Windows](../guides/windows-setup.md) · [Руководство по CLI](../guides/cli.md)
+
+## Структура репозитория
 
 Исходники пакета находятся в `src/almond_build/`. Модуль `cli.py` регистрирует обработчики из `commands/`. Модель и операции проекта находятся в `project/`, а работа с компиляторами, Conan и сборщиками — в `integrations/`.
 
@@ -49,3 +57,37 @@ if ($LASTEXITCODE) { throw 'Installing the wheel failed' }
 ```
 
 `--no-deps` собирает wheel Almond Build. При установке `pip` разрешает закреплённые версии Conan и TOML Kit и их транзитивные зависимости из настроенного индекса или кеша.
+
+## Нативная проверка Windows
+
+Выполните из корня checkout в PowerShell. Шаги подготавливают MSVC C++20 Debug, показывают оба Conan-профиля и проверяют компиляцию, линковку и запуск небольшого C++-примера.
+
+```powershell
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+$tools = & ./scripts/bootstrap.ps1 -Python $python | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Windows environment preparation failed' }
+$prepared = & $python -B tools/doctor.py --toolchain-only --write-profiles --compiler msvc --cppstd 20 --mode debug | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Conan profile generation failed' }
+& $tools.tools.conan.path profile show -pr:h $prepared.profiles.host -pr:b $prepared.profiles.build
+if ($LASTEXITCODE) { throw 'Conan profile inspection failed' }
+& $python -B tests/qualification/verify_windows.py --compiler msvc --cppstd 20 --mode debug
+if ($LASTEXITCODE) { throw 'Windows compiler probe failed' }
+```
+
+Для другого компилятора, SDK или режима передайте явные параметры. [Руководство по Windows](../guides/windows-setup.md) · [Проверенные связки](../qualification/windows-qualification.md)
+
+## Публикация релиза CLI
+
+Тег `v<версия>` должен указывать на коммит с той же версией в `pyproject.toml` и конфигурацией выпуска. После отправки тега workflow собирает wheel, проверяет его запуск в чистом окружении Windows x64 и прикрепляет к GitHub Release. [Workflow выпуска](../../.github/workflows/release-cli.yml)
+
+```powershell
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+$version = & $python -c 'import tomllib; print(tomllib.loads(open("pyproject.toml", encoding="utf-8").read())["project"]["version"])'
+if ($LASTEXITCODE) { throw 'Reading the project version failed' }
+git tag -a "v$version" -m "Almond Build $version"
+git push origin "v$version"
+```
+
+## Ограничения
+
+`tools/setup_dev.py` переиспользует совместимую `.venv`. При смене базового интерпретатора сначала переместите прежнее окружение. Установка зависимостей берёт файлы из настроенного Python-индекса или заполненного кеша. Локальная сборка wheel сама по себе проверяет упаковку Python, а нативные сценарии запускаются отдельно. [Квалификация CLI](../qualification/cli-qualification.md)

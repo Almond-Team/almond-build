@@ -1,14 +1,20 @@
 # Квалификация Vulkan и GPU-провайдеров на Windows x64
 
+## Среда и объём проверки
+
 Проверки используют самостоятельные примеры и профиль MSVC C++20 Release /MD. Поддержка фиксируется для конкретной операции, API, SDK, устройства, драйвера и нативной ОС. В отчёте компиляция и выполнение записаны раздельно.
 
 ## Запуск с Conan DLL из Bazel solution
+
+### Пример проверки решения
 
 ```powershell
 python -B tests/qualification/verify_bazel_dll_solution.py --conan-home build/q/b13/c --bazel-root build/q/bazel-out --work build/q/bazel-dll-qual
 ```
 
 Сценарий использует подготовленный Conan-кеш Windows x64 с OpenBLAS из [примера BLAS](../guides/cpu-numerical-backends.md) и Visual Studio с C++ и MSBuild. Генератор `.sln` берёт каталоги DLL из runfiles сконфигурированной Bazel-цели и добавляет их в окружение отладчика. Он учитывает каталоги диагностики, явные каталоги пользователя и унаследованный `PATH`.
+
+### Результаты запуска
 
 `solution.json` сравнивает запуск из Bazel CLI и стартового проекта Visual Studio. Оба режима получили `19,22,43,50` и загрузили OpenBLAS DLL, хеш которой совпал с файлом установленного Conan-пакета. GUID и возраст PDB сверены с записью CodeView в EXE.
 
@@ -27,6 +33,8 @@ python -B tests/qualification/verify_bazel_dll_solution.py --conan-home build/q/
 
 Slang — основной язык Vulkan-примеров. `slangc` генерирует SPIR-V 1.5 напрямую, а отдельный `spirv-val` проверяет артефакт для Vulkan 1.2. Сборка фиксирует параметры, хеши инструментов и входов. [Параметры Slang для SPIR-V](https://docs.shader-slang.org/en/stable/external/slang/docs/command-line-slangc-reference.html)
 
+### Пример компиляции Slang
+
 ```powershell
 python -B scripts/shaders.py prepare
 python -B scripts/shaders.py compile examples/qualification/vulkan/compute.slang -o build/shaders/compute.spv
@@ -43,10 +51,14 @@ python -B tests/qualification/verify_vulkan.py --shader-only --work build/q/slan
 
 ## Диагностические артефакты
 
+### Команды проверки Vulkan и RenderDoc
+
 ```powershell
 python -B tests/qualification/verify_vulkan.py --work build/q/vulkan-qual
 python -B tests/qualification/verify_renderdoc.py --renderdoc-root D:/Programs/RenderDoc --work build/q/renderdoc-qual
 ```
+
+### Отчёты и захваты
 
 `vulkan.json` сохраняет результат примера, измерения, проверку отказа при отсутствии устройства и работу VMA. Тест VMA наблюдает две живые аллокации во время вычисления и ноль после освобождения. Khronos Validation Layers включены отдельным запуском. `validation.log` разделяет сообщения загрузчика и validation, результат операции записывается отдельными полями. На проверенной машине загрузчик сообщал о двух недоступных JSON сторонних слоёв.
 
@@ -86,10 +98,14 @@ try {
 
 ## Поставки численных провайдеров
 
+### Команды проверки CLBlast и VkFFT
+
 ```powershell
 python -B tests/qualification/verify_clblast.py --prepare --work build/q/clblast-qual
 python -B tests/qualification/verify_vkfft.py --archive build/q/g16/archives/vkfft-1.3.4.tar.gz --work build/q/vkfft-qual
 ```
+
+### Результаты поставки
 
 Для CLBlast проверен рецепт 1.7.0 и точный Windows MSVC /MD `package_id` `627926668cc96fb0adb2ff6c436e2b70adc96e29`. Для этого ключа потребовалась исходная сборка. Lock-файл закрепляет CLBlast и компоненты OpenCL. При статическом Khronos ICD loader тест явно связывает системные `advapi32.lib` и `ole32.lib` для Windows API. [Рецепт CLBlast](https://conan.io/center/recipes/clblast)
 

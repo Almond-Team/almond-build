@@ -1,10 +1,14 @@
 # Профилирование Windows
 
+## Введение
+
 Режим `profile` сочетает оптимизацию и полные символы. Проверка сравнивает GUID и Age в EXE и PDB и сохраняет SHA‑256 обоих файлов. Для анализа трассы нужен именно тот EXE и PDB, на которых она записана. Математические продукты Almond в проверке не участвуют.
 
 ## WPR и WPA
 
 `verify_profiling.py` записывает CPU sampling, переключения и ожидания для тестового процесса. Вариант `--markers` добавляет к CPU-профилю `qualification-phases.wprp`. Провайдер приложения отправляет `Ready`, `ComputationStart` и `ComputationEnd` с PID и порядком событий в той же ETL. В WPA можно сопоставить `Ready` с началом процесса, а начало и конец фазы дают её время по часам ETW.
+
+### Пример записи и анализа
 
 ```powershell
 python -B tests/qualification/verify_profiling.py --work build/q/wpr-check --markers --milliseconds 1200
@@ -13,6 +17,8 @@ python -B tests/qualification/verify_profiling.py --work build/q/wpa-check --wpr
 python -B scripts/profile_report.py --record build/q/wpr-check/wpr.json `
     --output build/q/wpr-check/analysis --html
 ```
+
+### Результаты и профили записи
 
 Сбор читает состояние WPR перед стартом, завершает собственную запись в `finally` и проверяет состояние после. Для тестовой трассы WPA экспортировал выборочный и точный учёт CPU для нужного PID. Xperf разрешил горячую функцию в EXE по совпадающему PDB. Отчёт `hotspots.json` даёт self и total по выборкам, длительности блокировок и ожиданий планировщика. Self — выборка на вершине стека. Total учитывает все выборки, в стеке которых присутствует функция.
 
@@ -33,6 +39,8 @@ python -B scripts/profile_report.py --record build/q/wpr-check/wpr.json `
 ## Форматы просмотра
 
 Скрипт анализа формирует `stacks.folded`, интерактивный `flamegraph.html`, `cpu.speedscope.json` и `windows.perfetto.json`. Для HTML используется тот же кеш Plotly, что и у бенчмарков. Скорректированные стеки представляют CPU-выборки. В Perfetto отдельно показаны интервалы блокировки и готовности потока, если исходная запись содержит обе границы.
+
+### Примеры открытия
 
 В Perfetto выберите **Open trace file** и откройте `windows.perfetto.json`. Проверка версии 59.1 также загрузила файл через CLI и прочитала строки таблицы `slice` по функции и ожиданиям.
 
@@ -57,12 +65,16 @@ AMD uProf остаётся открытой квалификацией. Для �
 
 `tracy=True` у тестового Conan-приложения добавляет TracyClient 0.14.1 и меняет `package_id`. Вариант по умолчанию собирается без этой зависимости. Инструментированная сборка подключается по loopback и включает зоны, отслеживание кадров, аллокаций и блокировок. На одном входе совпадают результаты обоих EXE.
 
+### Пример записи Tracy
+
 ```powershell
 python -B tests/qualification/verify_tracy.py --work build/q/tracy-check --profile-dir $profile `
     --tracy-dir $tracyBin --llvm-dir $llvmBin
 ```
 
 Скрипт получает точные число и длительности зон из `tracy-csvexport`, связывает трассу с Conan-пакетом и PDB и сравнивает длительности одной нагрузки в обычном режиме, без подключённого сборщика и во время записи. Опция `--inspector` принимает локальный `inspect-tracy`, собранный с `TracyServer` 0.14.1. В проверенной трассе 128 кадров, 256 зон, 256 пар аллокация–освобождение и 768 событий блокировки. В этой конфигурации число переключений в Tracy составило ноль. Ожидания и переключения для Windows подтверждены трассой WPR. Оценка накладных расходов относится к этому примеру и данной конфигурации.
+
+### Пример сборки считывателя
 
 Для отдельной сборки считывателя укажите исходники Tracy в `TRACY_SOURCE` при конфигурации `examples/qualification/profiling/tracy`. Зависимости считывателя загружаются механизмом самого Tracy. Сборка подготавливает PPQSort 1.0.6 в своём кеше и адаптирует два штатных исправления Tracy к этому выпуску. `PPQSORT_ARCHIVE` принимает уже скачанный архив с проверяемым SHA‑256. [Архив PPQSort](https://github.com/GabTux/PPQSort/releases/tag/v1.0.6)
 
@@ -71,3 +83,7 @@ cmake -S examples/qualification/profiling/tracy -B build/q/tracy-inspector -G "V
     "-DTRACY_SOURCE=$tracySource" -DNO_LTO=ON -DNO_ISA_EXTENSIONS=ON
 cmake --build build/q/tracy-inspector --config Release
 ```
+
+## Ограничения
+
+CPU sampling, события планировщика и интервалы GPU измеряются разными источниками. Подбирайте источники по нагрузке и сохраняйте EXE и PDB, на которых записали трассу. Данные квалификации относятся к тестовому процессу и перечисленным режимам WPR, VTune и Tracy. [Открытые проверки, включая AMD uProf](../qualification/open-qualification.md)

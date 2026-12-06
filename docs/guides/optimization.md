@@ -1,8 +1,12 @@
 # SIMD и оптимизация сборки на Windows x64
 
+## Требования
+
 Проверочные программы в `examples/qualification/` используют C++20 и собственные входные данные. Базовые прогоны используют выбранные в манифесте MSVC, clang-cl и Windows SDK. Запускайте команды из корня репозитория тем же Python, в котором доступен Conan 2. Для повторного прогона укажите новый каталог `--work` под `build/q/`. У всех режимов есть отдельные каталоги с командами, результатами и артефактами.
 
 ## SIMD и генераторы
+
+### Примеры проверки
 
 ```powershell
 python -B tests/qualification/verify_simd.py --compiler msvc --providers --work build/q/simd-msvc
@@ -10,6 +14,8 @@ python -B tests/qualification/verify_simd.py --compiler clang-cl --work build/q/
 python -B tests/qualification/verify_simd.py --hotspots --work build/q/simd-hotspots
 python -B tests/qualification/verify_kernel_generation.py --work build/q/kernel-generation
 ```
+
+### Численный контракт и результаты
 
 Скалярное ядро вычисляет квадрат разности в `uint32_t` по модулю 2³². Базовые единицы трансляции собираются для x86-64 с SSE2. `/arch:AVX2` применяется к отдельным объектам. Программа проверяет доступность AVX2 через Windows API, а режим с маскированием воспроизводит переход к скалярному ядру. Проверяются точное совпадение 18 пар длина–смещение, хвосты, нулевая длина и защитные значения за пределами выходного диапазона.
 
@@ -38,6 +44,8 @@ ISPC запускается как инструмент машины сборк�
 
 Начните с `baseline`. Сравнивайте LTO и PGO, если стоимость линковки, размер и результат тестов допустимы для целевой нагрузки. Держите промежуточные архивы и кеши в конфигурациях с тем же компилятором и ABI. Для MSVC тест несовместимости архивов проверяет toolset и воспроизводит `C1047` при пробной линковке архива другой версии. Для LLVM проверяются непустой ThinLTO-кеш и совпадение CodeView GUID и Age в каждом EXE и PDB. [LLVM ThinLTO](https://clang.llvm.org/docs/ThinLTO.html)
 
+### Пример сравнения и повторного применения профиля
+
 Сравнение на одной нагрузке и отдельное воспроизведение применения профиля.
 
 ```powershell
@@ -53,6 +61,8 @@ python -B tests/qualification/verify_optimization.py use --compiler msvc --train
 - `training.json` связывает профиль и его входы с EXE, PDB, настройками, версией нагрузки и инструментами. При несовпадении источника, инструмента, ABI или содержимого артефакта применение прерывается до линковки.
 
 `compare.json` сохраняет конфигурации, время каждого шага сборки, размеры секций PE, проверки профиля и корректности, сырые замеры и проценты изменения медианы относительно baseline. Отрицательный процент обозначает уменьшение времени. Для решений по продукту требуется сопоставимый профиль и replay его конечного EXE или DLL. [MSVC GENPROFILE](https://learn.microsoft.com/en-us/cpp/build/reference/genprofile-fastgenprofile-generate-profiling-instrumented-build), [Clang PGO](https://clang.llvm.org/docs/UsersManual.html#profile-guided-optimization)
+
+### Результаты измерений
 
 Локальный прогон на Windows x64 с MSVC 14.52.37025 и LLVM 23.1.0.
 
@@ -70,12 +80,20 @@ python -B tests/qualification/verify_optimization.py use --compiler msvc --train
 
 ## MSVC SPGO
 
+### Пример запуска
+
 ```powershell
 python -B tests/qualification/verify_optimization.py spgo --work build/q/opt12-spgo
 ```
+
+### Требования и выходные файлы
 
 Нужны MSVC 14.51 или новее, установленный Windows Performance Toolkit и повышенные права для kernel ETW. При необходимости передайте путь к `xperf.exe` через `--xperf`. Если в установленном WPT действие `spt` отсутствует, скрипт собирает рабочую копию с DLL провайдеров и своим `perfcore.ini` в каталоге прогона. Для захвата используется таймер с исходной частотой. Сценарий проверяет, свободен ли kernel logger, и останавливает свой сеанс после нагрузки.
 
 Цепочка использует `/SPGO`, локальную ETL, `SPTAggregate`, `SPDConvert /mode:IP` и финальную линковку `/SPDIN`. Профиль привязан к исходному release EXE, его PDB и хешу трассы. Результат `spgo.json` содержит количество пригодных выборок, привязку SPD и итог повторного прогона. Для нового release EXE и PDB снимите новый профиль. [Руководство Microsoft по SPGO](https://learn.microsoft.com/en-us/cpp/build/sample-profile-guided-optimization?view=msvc-180)
 
 Если захват уже завершён, передайте `--capture-receipt <каталог-прогона>/sample-profile/capture.json` и новый `--work`. Сценарий проверит хеши захвата и исходных LTCG-объектов, затем выполнит преобразование и линковку. В локальной квалификации из ETL получено 5 517 пригодных выборок стеков, линкер применил SPD и повторный прогон дал контрольную сумму `2304746877`.
+
+## Ограничения
+
+Сравнение требует одинакового входа, рабочего набора и конфигурации ABI. Отдельные ветви ISA проверяют поддержку во время исполнения. PGO и SPGO применяются к соответствующим им артефактам, для нового EXE и PDB требуется новое обучение или снятие профиля.
