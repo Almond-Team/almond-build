@@ -47,10 +47,32 @@ when.platforms = ["linux"]
 
 
 class IdeExportTests(unittest.TestCase):
-    def run_ide(self, root, *args):
+    def run_ide(self, root, *args, ide="visual-studio"):
         return subprocess.run([sys.executable, "-B", "-m", "almond_build.cli", "--workspace", str(root),
-                               "ide", "generate", "visual-studio", *args],
+                               "ide", "generate", ide, *args],
                               capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"})
+
+    def test_solution_directory_root_with_trailing_slash(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            manifest = root / "almond.toml"
+            manifest.write_text(MANIFEST, encoding="utf-8")
+            (root / "main.cpp").touch()
+            (root / "linux.cpp").touch()
+
+            explicit = self.run_ide(root, "--solution-dir", "./", ide="rider")
+            self.assertEqual(explicit.returncode, 0, explicit.stderr)
+            solution = Path(json.loads(explicit.stdout)["solution"])
+            self.assertEqual(solution.parent, root)
+            original = solution.read_bytes()
+
+            for directory in (".", "./"):
+                with self.subTest(directory=directory):
+                    manifest.write_text(MANIFEST + f'\n[ide]\nsolution_dir = "{directory}"\n', encoding="utf-8")
+                    configured = self.run_ide(root, ide="rider")
+                    self.assertEqual(configured.returncode, 0, configured.stderr)
+                    self.assertEqual(Path(json.loads(configured.stdout)["solution"]), solution)
+                    self.assertEqual(solution.read_bytes(), original)
 
     def test_all_unavailable_profiles_and_filtered_projects(self):
         with tempfile.TemporaryDirectory() as work:

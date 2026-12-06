@@ -90,7 +90,7 @@ def relative(value, field, patterns=False):
 
 
 def project_relative_directory(value, field):
-    return "." if value == "." else relative(value, field)
+    return "." if value in (".", "./") else relative(value, field)
 
 
 def option_value(value, option, field):
