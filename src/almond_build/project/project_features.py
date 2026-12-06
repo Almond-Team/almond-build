@@ -5,6 +5,7 @@ import shutil
 from almond_build.integrations.configuration import write_text
 from almond_build.integrations.conan_graph import run_logged
 from .project_templates import render, write_new
+from .tool_settings import LOCAL_CONFIG
 from almond_build.integrations.windows import SetupError
 
 FEATURES = ("graphify", "openspec", "agents")
@@ -37,7 +38,10 @@ def add_patterns(path, template, *, check=False):
 
 def add_ignores(project, *, check=False):
     root = project.root
-    files = {".gitignore": render("gitignore", {"PROJECT_NAME": root.name})}
+    files = {".gitignore": render("gitignore", {
+        "PROJECT_NAME": root.name,
+        "LOCAL_CONFIG_RULE": "" if (root / ".gitignore").exists() else f"/{LOCAL_CONFIG}",
+    })}
     if status(root)["graphify"]:
         files[".graphifyignore"] = render("graphifyignore", {})
     return {name: add_patterns(root / name, rules, check=check) for name, rules in files.items()}

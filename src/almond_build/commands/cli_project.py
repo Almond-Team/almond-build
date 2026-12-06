@@ -256,6 +256,7 @@ def feature_command(args):
 def info_command(args):
     project = Project.load(args.workspace)
     report = asdict(project)
+    report.pop("tools")
     report["lockfiles"] = {"conan": project.root / "conan.lock"}
     if "bazel" in project.backends:
         report["lockfiles"]["bzlmod"] = project.root / "MODULE.bazel.lock"

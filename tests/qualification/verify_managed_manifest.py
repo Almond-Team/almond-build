@@ -26,11 +26,12 @@ from almond_build.cli import main as almond_main
 from almond_build.integrations.configuration import configuration, discover_profile_environment, write_profiles
 from almond_build.project.ide_projects import read_projects
 from almond_build.integrations.conan_graph import Conan, profiles, run_logged
-from almond_build.project.managed_guard import INVENTORY, MODEL
+from almond_build.project.managed_guard import INVENTORY, MODEL, verify_prepared
 from almond_build.project.managed_model import load_model, parse_model, resolve_model
 from almond_build.project.project_builder import xmake_run
 from almond_build.project.project_config import Project
 from almond_build.project.project_dependencies import create_lock, project_conan
+from almond_build.project.project_features import add_ignores
 from almond_build.project.project_launch import resolve_launch
 from almond_build.integrations.tools import DEFAULT_MANIFEST, bazelisk_mapping, cached_tool, read_manifest
 from almond_build.integrations.windows import SetupError, add_windows_arguments
@@ -129,7 +130,68 @@ def verify_model(args):
                 raise
         else:
             raise SetupError(f"Invalid managed manifest was accepted: {path} {key}")
-    print(f"Verified the managed model and invalid-manifest diagnostics in {root}")
+    verify_extension_forms(root, document)
+    for schema in (1, 2):
+        state = {**document, "schema": schema}
+        configured = {**state, "xmake": {"link_jobs": 1}, "bazel": {"jobs": 2},
+                      "conan": {"default_remote": "private"}, "quality": {"doxygen_config": "config.doxy"}}
+        assert parse_model(root, configured) == parse_model(root, state)
+    print(f"Verified the managed model, extension layouts and invalid-manifest diagnostics in {root}")
+
+
+def verify_extension_forms(root, document):
+    rows = {
+        "lua-codegen": {"backend": "xmake", "path": "extensions/xmake_codegen.lua",
+                        "symbol": "almond.math_codegen", "targets": ["math"]},
+        "starlark-codegen": {"backend": "bazel", "path": "extensions/bazel_codegen.bzl",
+                             "symbol": "math_codegen", "targets": ["math"],
+                             "sources": ["//:generated_value.cpp"], "resources": ["//extensions:notes.txt"]},
+        "package-notes": {"backend": "conan", "path": "extensions/package_assets.py",
+                          "symbol": "install_notes", "targets": ["math"],
+                          "when": {"profiles": ["release"]}},
+    }
+
+    def declare_nest(data, name):
+        row = dict(data["extensions"].pop(name))
+        backend = row.pop("backend")
+        data.setdefault(backend, {}).setdefault("extensions", {})[name] = row
+
+    for schema in (1, 2):
+        flat = {**copy.deepcopy(document), "schema": schema, "extensions": copy.deepcopy(rows)}
+        mixed = copy.deepcopy(flat)
+        declare_nest(mixed, "starlark-codegen")
+        declare_nest(mixed, "package-notes")
+        assert parse_model(root, mixed) == parse_model(root, flat)
+        declare_nest(mixed, "lua-codegen")
+        model = parse_model(root, mixed)
+        assert model == parse_model(root, flat)
+        assert [model["extensions"][name]["stage"] for name in rows] == ["build", "declare", "package"]
+        assert list(resolve_model(model, "debug", "xmake")["extensions"]) == ["lua-codegen"]
+        assert list(resolve_model(model, "release", "bazel")["extensions"]) == [
+            "package-notes", "starlark-codegen",
+        ]
+
+    duplicate = copy.deepcopy(mixed)
+    duplicate["extensions"]["lua-codegen"] = rows["lua-codegen"]
+    repeated_backend = copy.deepcopy(mixed)
+    repeated_backend["xmake"]["extensions"]["lua-codegen"]["backend"] = "xmake"
+    disabled = copy.deepcopy(mixed)
+    disabled["project"]["backends"] = ["xmake"]
+    bad_stage = copy.deepcopy(mixed)
+    bad_stage["bazel"]["extensions"]["starlark-codegen"]["stage"] = "build"
+    for data, fragments in (
+        (duplicate, ("duplicate extension", "extensions.lua-codegen", "xmake.extensions.lua-codegen")),
+        (repeated_backend, ("xmake.extensions.lua-codegen.backend", "containing table")),
+        (disabled, ("bazel.extensions.starlark-codegen.backend", "got 'bazel'")),
+        (bad_stage, ("bazel.extensions.starlark-codegen.stage", "got 'build'")),
+    ):
+        try:
+            parse_model(root, data)
+        except ValueError as error:
+            if not all(fragment in str(error) for fragment in fragments):
+                raise
+        else:
+            raise SetupError(f"Expected an invalid extension diagnostic containing {fragments}")
 
 
 def verify_documentation(args):
@@ -298,6 +360,78 @@ def verify_recipe(args):
     print(f"Verified exported Conan inputs, static/shared type, conditional FFI, and component metadata in {work}")
 
 
+def verify_local_settings(args):
+    root, conan, _ = recipe_workspace(args)
+    work = root.parent
+    manifest = root / "almond.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+        "[targets.math]\n", '[targets.math]\nresources = ["*.toml"]\n', 1), encoding="utf-8")
+    almond(root, "project", "generate")
+    generated = (root / INVENTORY).read_bytes()
+    ignore = root / ".gitignore"
+    existing = ignore.read_bytes() if ignore.exists() else b"/workspace-personal/"
+    ignore.write_bytes(existing)
+    local = root / "almond.local.toml"
+    machine_value = "ALMOND_WORKSTATION_ONLY/config.doxy"
+    private = f'[quality]\ndoxygen_config = "{machine_value}"\n'.encode()
+    local.write_bytes(private)
+    almond(root, "project", "generate", "--check")
+    assert not json.loads(almond(root, "project", "generate", "--restore-generated").stdout)["changed"]
+    assert (root / INVENTORY).read_bytes() == generated and ignore.read_bytes() == existing
+
+    fresh = work / "fresh"
+    fresh.mkdir()
+    add_ignores(SimpleNamespace(root=fresh))
+    assert "/almond.local.toml" in (fresh / ".gitignore").read_text(encoding="utf-8").splitlines()
+    add_ignores(SimpleNamespace(root=root))
+    assert "/almond.local.toml" not in ignore.read_text(encoding="utf-8").splitlines()
+    assert ignore.read_bytes().endswith(existing)
+
+    exported = conan.run("export", root, "--no-remote", "--format=json", log=work / "export.log")
+    reference = json.loads(exported.stdout)["reference"]
+    for location in ((), ("--folder=export_source",)):
+        directory = Path(conan.run("cache", "path", reference, *location).stdout.strip())
+        assert (directory / "almond.toml").is_file()
+        assert not list(directory.rglob(local.name))
+        assert all(machine_value.encode() not in path.read_bytes() for path in directory.rglob("*") if path.is_file())
+    assert local.read_bytes() == private
+    print(f"Verified local settings, template ignores, existing files and Conan export boundaries in {work}")
+
+
+def verify_toolchain_settings(args):
+    root = args.work.resolve()
+    root.mkdir(parents=True)
+    almond(root, "project", "init", "--backend", "xmake", "--cppstd", "20", "--kind", "app", "--offline")
+    detected = json.loads(almond(root, "env", "doctor", "--offline", "--json").stdout)
+    paths = {"vs_root": detected["msvc"]["installation"], "clang_cl": detected["clang_cl"]["path"],
+             "sdk_root": detected["sdk"]["root"]}
+    local = root / "almond.local.toml"
+    local.write_text("[toolchain]\n" + "".join(f"{key} = {json.dumps(value)}\n" for key, value in paths.items()),
+                     encoding="utf-8")
+    doctor = json.loads(almond(root, "env", "doctor", "--offline", "--json").stdout)
+    assert doctor["msvc"]["installation"] == paths["vs_root"] and doctor["msvc"]["source"] == "explicit"
+    assert doctor["clang_cl"]["path"] == paths["clang_cl"] and doctor["clang_cl"]["source"] == "explicit"
+    assert doctor["sdk"]["root"] == paths["sdk_root"] and doctor["sdk"]["source"] == "explicit"
+    selected = Project.load(root).prepare("debug")
+    assert selected["configuration"]["compiler_path"] == doctor["msvc"]["path"]
+    assert selected["configuration"]["sdk_version"] == doctor["sdk"]["version"]
+    solution = json.loads(almond(root, "ide", "generate", "visual-studio", "--offline").stdout)
+    assert solution["profiles"]["debug"]["available"]
+    solution_dir = Path(solution["solution"]).parent
+    launcher = (solution_dir / "profiles/debug.cmd").read_text(encoding="utf-8")
+    assert selected["configuration"]["key"].rsplit("-", 1)[-1] in launcher
+
+    local.write_text('[toolchain]\nsdk_root = "unavailable-sdk"\n', encoding="utf-8")
+    result = almond(root, "env", "doctor", "--offline", "--json", check=False)
+    assert result.returncode and "unavailable-sdk" in result.stderr
+    explicit = json.loads(almond(root, "env", "doctor", "--sdk-root", paths["sdk_root"], "--offline", "--json").stdout)
+    assert explicit["sdk"] == doctor["sdk"]
+    pin = almond(root, "env", "doctor", "--sdk-root", paths["sdk_root"], "--sdk-version", "0.0.0.0",
+                 "--offline", check=False)
+    assert pin.returncode and "Profile expects sdk_version" in pin.stderr
+    print(f"Verified toolchain overrides, pins, preparation and generated IDE projects in {root}")
+
+
 def verify_xmake(args):
     root, conan, windows = recipe_workspace(args)
     work = root.parent
@@ -337,7 +471,11 @@ def verify_bazel(args):
         flags, native_env = bazel_settings(selected)
         environment = {**os.environ, **native_env, "ALMOND_MANAGED_SELECTION": str(report)}
         command = [binary, f"--output_user_root={work / 'b'}"]
+        if args.bazel_install_base:
+            command.append(f"--install_base={args.bazel_install_base.resolve()}")
         common = ["--lockfile_mode=update", "--noshow_progress"]
+        if args.bazel_repository_cache:
+            common.append(f"--repository_cache={args.bazel_repository_cache.resolve()}")
         labels = ["//consumers:cpp-probe"] + (["//consumers:c-probe"] if ffi else [])
         result = run_logged([*command, "query", *common, "//..."], work / f"bazel-query-{name}.log",
                             cwd=root, env=environment).stdout
@@ -417,7 +555,9 @@ def verify_native_drift(args):
         except SetupError:
             source = metadata / f"xmake-{operation}.log"
             shutil.copyfile(source, work / log)
-            if diagnostic in source.read_text(encoding="utf-8"):
+            diagnostics = (diagnostic,) if isinstance(diagnostic, str) else diagnostic
+            output = source.read_text(encoding="utf-8")
+            if any(message in output for message in diagnostics):
                 return
             raise
         raise SetupError(f"Native Xmake accepted incompatible settings, expected {diagnostic}.")
@@ -432,7 +572,13 @@ def verify_native_drift(args):
     changed["components"].pop(f"{REFERENCE.split('/')[0]}::scale")
     try:
         deps.write_text(json.dumps(changed), encoding="utf-8")
-        rejected("build", ("-y",), "Conan metadata changed: almond-deps.json", "xmake-graph.log")
+        diagnostic = "Conan metadata changed: almond-deps.json"
+        guard = run_logged([sys.executable, "-B", root / ".almond/managed_guard.py", "--root", root,
+                            "--prepared", report, "--backend", "xmake"], work / "xmake-guard.log", check=False)
+        assert guard.returncode and diagnostic in guard.stderr
+        # Either Xmake hook may diagnose this before compilation starts.
+        rejected("build", ("-y",), (diagnostic, "Conan component almond-manifest-values::scale was not generated"),
+                 "xmake-graph.log")
     finally:
         deps.write_bytes(original)
     xmake_run(project, metadata, "build", ("-y",))
@@ -530,6 +676,55 @@ def verify_migration(args):
     print(f"Verified managed init, legacy adoption, migration review, acceptance and rollback in {args.work}")
 
 
+def verify_bazel_ownership(args):
+    work = args.work.resolve()
+    os.environ["ALMOND_BAZEL_OUTPUT_ROOT"] = str(work / "b")
+    for build in ("BUILD", "BUILD.bazel"):
+        root = fixture_copy(work / build)
+        path = root / build
+        path.write_bytes(b"# handwritten Bazel package\n")
+        for flags in ((), ("--check",), ("--restore-generated",)):
+            result = almond(root, "project", "generate", *flags, check=False)
+            assert result.returncode and "ownership conflict" in result.stderr and build in result.stderr
+            assert path.read_bytes() == b"# handwritten Bazel package\n" and not (root / INVENTORY).exists()
+
+    root = fixture_copy(work / "migration")
+    manifest = root / "almond.toml"
+    candidate = work / "candidate.toml"
+    candidate.write_text(manifest.read_text(encoding="utf-8").split("[[dependencies.host]]", 1)[0], encoding="utf-8")
+    manifest.unlink()
+    (root / "xmake.lua").write_text('set_project("math")\n', encoding="utf-8")
+    (root / "conanfile.py").write_text("from conan import ConanFile\n\nclass Native(ConanFile):\n"
+                                      '    python_requires = "almond-build/0.1.0"\n', encoding="utf-8")
+    (root / "MODULE.bazel").write_text('module(name = "math")\n', encoding="utf-8")
+    native = root / "BUILD.bazel"
+    native.write_text("# Existing Bazel build\n", encoding="utf-8")
+    seed_bazel(args, root)
+    rc = root / ".bazelrc"
+    rc.write_text(rc.read_text(encoding="utf-8") + "import %workspace%/local.bazelrc\n", encoding="utf-8")
+    (root / "local.bazelrc").write_text("common --noshow_progress\n", encoding="utf-8")
+    originals = {path: path.read_bytes() for path in (native, rc, root / "local.bazelrc")}
+    command = ["project", "adopt", "--managed", "--manifest", candidate, "--offline"]
+    shadowed = fixture_copy(work / "shadowed-migration")
+    shadow = shadowed / "BUILD"
+    shadow.write_text("# Bazel would prefer BUILD.bazel after migration\n", encoding="utf-8")
+    refused = almond(shadowed, *command, check=False)
+    assert refused.returncode and "would shadow BUILD" in refused.stderr
+    assert shadow.read_text(encoding="utf-8").startswith("# Bazel") and not (shadowed / INVENTORY).exists()
+    almond(root, "project", "adopt", "--backend", "xmake", "--cppstd", "20", "--kind", "library", "--offline")
+    assert all(path.read_bytes() == value for path, value in originals.items())
+    reviewed = json.loads(almond(root, *command).stdout)
+    assert "BUILD.bazel" in reviewed["replace"]
+    assert all(path.read_bytes() == value for path, value in originals.items())
+    almond(root, *command, "--apply", reviewed["candidate"])
+    almond(root, "project", "generate", "--check")
+    assert "BUILD.bazel" in json.loads((root / INVENTORY).read_text(encoding="utf-8"))["outputs"]
+    assert rc.read_bytes() == originals[rc] and (root / "local.bazelrc").read_bytes() == originals[root / "local.bazelrc"]
+    almond(root, "project", "adopt", "--managed", "--rollback", reviewed["candidate"])
+    assert all(path.read_bytes() == value for path, value in originals.items())
+    print(f"Verified Bazel build-file ownership, native adoption, reviewed transfer and rc imports in {work}")
+
+
 def verify_preparation(args):
     root = fixture_copy(args.work)
     work = root.parent
@@ -580,9 +775,14 @@ def seed_bazel(args, root):
     mapping.parent.mkdir(parents=True)
     shutil.copyfile(args.bazel.resolve(), binary)
     mapping.write_text(bazel_entry["sha256"], encoding="ascii")
+    config = []
+    if install := getattr(args, "bazel_install_base", None):
+        config.append(f'startup --install_base="{install.resolve().as_posix()}"')
     if args.bazel_repository_cache:
         cache_root = args.bazel_repository_cache.resolve().as_posix()
-        (root / ".bazelrc").write_text(f'common --repository_cache="{cache_root}"\n', encoding="utf-8")
+        config.append(f'common --repository_cache="{cache_root}"')
+    if config:
+        (root / ".bazelrc").write_text("\n".join(config) + "\n", encoding="utf-8")
 
 
 def verify_cli_wheel(args):
@@ -728,21 +928,93 @@ def verify_dependency_locks(args):
     print(f"Verified managed lock preservation, reviewed revision, component bindings, vendor and editable in {work}")
 
 
-def add_documented_extension(root, name):
+def extension_text(section, name, backend, layout):
+    if layout == "nested":
+        section = section.replace(f"[extensions.{name}]", f"[{backend}.extensions.{name}]", 1)
+        section = section.replace(f'backend = "{backend}"\n', "", 1)
+    return section
+
+
+def add_documented_extension(root, name, backend, layout, extra=""):
     guide = (ROOT / "docs/guides/managed-project.md").read_text(encoding="utf-8")
-    start = guide.index(f"[extensions.{name}]")
+    header = f"[extensions.{name}]"
+    start = guide.index(header)
     section = guide[start:guide.index("```", start)]
     manifest = root / "almond.toml"
-    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n" + section, encoding="utf-8")
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "\n" + extra +
+                        extension_text(section, name, backend, layout), encoding="utf-8")
     almond(root, "project", "generate")
+
+
+def verify_extension_identity(args):
+    root = fixture_copy(args.work / "move")
+    fresh = fixture_copy(args.work / "fresh")
+    add_documented_extension(root, "math-codegen", "xmake", "legacy")
+    add_documented_extension(fresh, "math-codegen", "xmake", "nested")
+    project = Project.load(root)
+    conan = project_conan(project)
+    prepared = project.prepare("debug", args)
+    create_provider(conan, root, profiles(Path(prepared["profiles"]["directory"])), root.parent / "provider.log")
+    lock = create_lock(project, offline=True)
+    shutil.copyfile(lock, fresh / lock.name)
+
+    def sync(backend):
+        return json.loads(almond(root, "deps", "sync", "--profile", "debug", "--backend", backend, "--offline").stdout)
+
+    backends = ("xmake", "bazel")
+    before = {backend: sync(backend) for backend in backends}
+    inventory = (root / INVENTORY).read_bytes()
+    locked = lock.read_bytes()
+    manifest = root / "almond.toml"
+    moved = (fresh / "almond.toml").read_text(encoding="utf-8")
+    manifest.write_text(moved, encoding="utf-8")
+    (fresh / "conan.lock").write_bytes(locked)
+    almond(root, "project", "generate", "--check")
+    assert not json.loads(almond(root, "project", "generate").stdout)["changed"]
+    for backend, report in before.items():
+        selection = Path(report["metadata"]) / "almond-managed.json"
+        checked = verify_prepared(root, selection, {"backend": backend, "profile": "debug"})
+        native = run_logged([sys.executable, "-B", root / ".almond/managed_guard.py", "--root", root,
+                             "--prepared", selection, "--backend", backend], None, cwd=root)
+        assert native.stdout.strip() == checked["generated"]
+        independent = Project.load(fresh, backend=backend).prepare("debug", args)
+        assert independent["configuration"]["key"] == report["configuration"]["key"]
+        repeat = sync(backend)
+        assert repeat["configuration"] == report["configuration"] and repeat["metadata"] == report["metadata"]
+    assert (root / INVENTORY).read_bytes() == inventory and lock.read_bytes() == locked
+
+    manifest.write_text(moved.replace('outputs = ["value.cpp"]', 'outputs = ["other.cpp"]'), encoding="utf-8")
+    stale = almond(root, "deps", "sync", "--profile", "debug", "--offline", check=False)
+    assert stale.returncode and "Stale generated project: almond.toml" in stale.stderr
+    print(f"Verified the preparation key, saved metadata, generated ownership and build drift in {args.work}")
 
 
 def verify_conan_extension(args):
     root, conan, windows = recipe_workspace(args)
     work = root.parent
-    add_documented_extension(root, "package-notes")
+    generate = """[extensions.generate-notes]
+backend = "conan"
+path = "extensions/package_assets.py"
+symbol = "install_notes"
+stage = "generate"
+targets = ["math"]
+when.profiles = ["debug"]
+inputs = ["extensions/notes.txt"]
+outputs = ["notes.txt"]
+
+"""
+    add_documented_extension(root, "package-notes", "conan", args.extension_layout,
+                             extension_text(generate, "generate-notes", "conan", args.extension_layout))
     arguments = fixture_profiles(windows, work)
     create_provider(conan, root, arguments, work / "provider.log")
+    debug, _ = install_profile(root, conan, windows, "debug")
+    release, _ = install_profile(root, conan, windows, "release")
+    notes = (root / "extensions/notes.txt").read_bytes()
+    generated = debug.parent / "extensions/generate-notes/notes.txt"
+    if generated.read_bytes() != notes or (release.parent / "extensions/generate-notes").exists():
+        raise SetupError("Conan generate did not apply the hook only to the debug profile.")
+    if (debug.parent / "extensions/package-notes").exists():
+        raise SetupError("Conan ran a package-stage hook during install.")
     created = conan.run("create", root, *arguments, "--no-remote", "--format=json", log=work / "extension.log")
     nodes = json.loads(created.stdout)["graph"]["nodes"].values()
     node = next(node for node in nodes if node.get("name") == "almond-math")
@@ -750,16 +1022,21 @@ def verify_conan_extension(args):
     if not (exports / "extensions/package_assets.py").is_file():
         raise SetupError("Conan did not export the documented extension module.")
     note = Path(node["package_folder"]) / "res/almond/package-notes/notes.txt"
-    if note.read_bytes() != (root / "extensions/notes.txt").read_bytes():
+    if note.read_bytes() != notes or note.parent.with_name("generate-notes").exists():
         raise SetupError("The package did not install the declared extension artifact.")
     hook = root / "extensions/package_assets.py"
-    hook.write_text('def install_notes(context):\n    context["options"]["shared"] = True\n', encoding="utf-8")
+    with hook.open("a", encoding="utf-8") as output:
+        output.write('\n\ndef conflicting_options(context):\n    context["options"]["shared"] = True\n')
+    manifest = root / "almond.toml"
+    head, last = manifest.read_text(encoding="utf-8").rsplit('symbol = "install_notes"', 1)
+    manifest.write_text(head + 'symbol = "conflicting_options"' + last, encoding="utf-8")
+    almond(root, "project", "generate")
     rejected = conan.run("create", root, *arguments, "--no-remote", log=work / "extension-conflict.log", check=False)
     if rejected.returncode == 0 or "Conan extension package-notes" not in rejected.stderr or (
         "options are read-only" not in rejected.stderr
     ):
         raise SetupError("Conan did not diagnose the handwritten option conflict.")
-    print(f"Verified Conan extension export, packaged output and option conflict in {work}")
+    print(f"Verified Conan generate and package hooks, profile selection, exports and option conflict in {work}")
 
 
 def fixture_calls_generated_offset(root):
@@ -774,7 +1051,7 @@ def verify_xmake_extension(args):
     root, conan, windows = recipe_workspace(args)
     work = root.parent
     os.environ["XMAKE_GLOBALDIR"] = str(work / "xg")
-    add_documented_extension(root, "math-codegen")
+    add_documented_extension(root, "math-codegen", "xmake", args.extension_layout)
     fixture_calls_generated_offset(root)
     create_provider(conan, root, fixture_profiles(windows, work), work / "provider.log")
     report, _ = install_profile(root, conan, windows, "debug")
@@ -823,7 +1100,25 @@ def verify_bazel_extension(args):
     manifest = root / "almond.toml"
     manifest.write_text(manifest.read_text(encoding="utf-8").replace("consumers/check.cpp", "consumers/check_resource.cpp"),
                         encoding="utf-8")
-    add_documented_extension(root, "bazel-codegen")
+    later = """[extensions.bazel-order]
+backend = "bazel"
+path = "extensions/bazel_codegen.bzl"
+symbol = "check_order"
+targets = ["math"]
+
+"""
+    add_documented_extension(root, "bazel-codegen", "bazel", args.extension_layout,
+                             '[bazel.modules]\nbazel_skylib = "1.9.0"\n\n' +
+                             extension_text(later, "bazel-order", "bazel", args.extension_layout))
+    macro = root / "extensions/bazel_codegen.bzl"
+    with macro.open("a", encoding="utf-8") as output:
+        output.write('\n\ndef check_order(context):\n'
+                     '    if not native.existing_rule("bazel-codegen_source"):\n'
+                     '        fail("The source-generating extension must precede %s" % context.extension)\n')
+    if 'bazel_dep(name = "bazel_skylib", version = "1.9.0")' not in (root / "MODULE.bazel").read_text(
+        encoding="utf-8"
+    ):
+        raise SetupError("Bzlmod dependencies must coexist with managed Bazel extensions.")
     fixture_calls_generated_offset(root)
     create_provider(conan, root, fixture_profiles(windows, work), work / "provider.log")
     report, _ = install_profile(root, conan, windows, "debug", backend="bazel")
@@ -848,8 +1143,8 @@ def verify_bazel_extension(args):
     run_logged(test, work / "updated.log", env=env, cwd=root)
     if "return 1;" not in generated.read_text(encoding="utf-8") or generated.stat().st_mtime_ns == stamp:
         raise SetupError("Bazel did not regenerate the declared output when its input changed.")
-    macro = root / "extensions/bazel_codegen.bzl"
-    macro.write_text("def math_codegen(context):\n    native.filegroup(name = context.name)\n", encoding="utf-8")
+    macro.write_text("def check_order(context):\n    pass\n\n"
+                     "def math_codegen(context):\n    native.filegroup(name = context.name)\n", encoding="utf-8")
     failure = run_logged(test, work / "conflict.log", env=env, cwd=root, check=False)
     if failure.returncode == 0 or "Bazel extension bazel-codegen for //:almond-math" not in failure.stderr or (
         "conflicts with managed target math" not in failure.stderr
@@ -1066,6 +1361,18 @@ def verify_launch_model(args):
     manifest.write_text(saved.replace('working_dir = "run data"', 'working_dir = "../outside"'), encoding="utf-8")
     result = almond(root, "build", "run", "--launch", "smoke", check=False)
     assert result.returncode and "launch.smoke.working_dir" in result.stderr
+    declaration = '\n[launch.smoke.env]\n'
+    manifest.write_text(saved + declaration + 'Mixed_Case = "Привет \\\"% $ =\\\""\nEmpty = ""\n',
+                        encoding="utf-8")
+    assert load_model(root)["launch"]["smoke"]["env"] == {"MIXED_CASE": 'Привет "% $ ="', "EMPTY": ""}
+    for fields, field in (("FLAG = true", "FLAG"), ('FLAG = "one"\nflag = "two"', "flag"),
+                          ('"BAD=NAME" = "one"', "BAD=NAME"), ('runfiles_dir = "other"', "runfiles_dir"),
+                          ('RUNFILES_MANIFEST_FILE = "other"', "RUNFILES_MANIFEST_FILE"),
+                          ('RUNFILES_MANIFEST_ONLY = "1"', "RUNFILES_MANIFEST_ONLY")):
+        manifest.write_text(saved + declaration + fields + "\n", encoding="utf-8")
+        result = almond(root, "build", "run", "--launch", "smoke", check=False)
+        assert result.returncode and f"launch.smoke.env.{field}" in result.stderr, result.stderr
+        assert not (root / "build").exists()
     print(f"Verified launch validation before preparation in {root}")
 
 
@@ -1092,6 +1399,13 @@ def verify_named_ide(args):
         for project in projects:
             path = (root / project).resolve()
             assert path.is_file() and path.is_relative_to(root / "build/rider")
+        launch_data = (root / projects[0]).parents[2] / "launch.json"
+        assert launch_data.is_file() and "ide" in json.loads(launch_data.read_text(encoding="utf-8"))["profiles"]
+        launch_file.unlink()
+        almond(root, "ide", "run", "--solution", solution, "--profile", "ide", "--offline")
+        assert launch_file.read_text(encoding="utf-8").strip() == "Almond Math 42"
+        inactive = almond(root, "ide", "run", "--solution", solution, "--profile", "debug", "--offline", check=False)
+        assert inactive.returncode and "unavailable in profile debug" in inactive.stderr, inactive.stderr
         result[backend] = {"solution": str(solution), "project": str(root / projects[0]),
                            "working_directory": str(launch_file.parent), "args": ["Almond Math", '"quoted"', "Ω", ""],
                            "launch_config": report["profiles"]["ide"]["configuration"],
@@ -1395,17 +1709,23 @@ def main():
     parser.add_argument("--bazel", type=Path)
     parser.add_argument("--almond", type=Path)
     parser.add_argument("--bazel-repository-cache", type=Path)
+    parser.add_argument("--bazel-install-base", type=Path,
+                        help="Share the extracted Bazel installation between isolated qualification workspaces.")
     parser.add_argument("--bzlmod-lock", type=Path)
     parser.add_argument("--packages-from", type=Path)
     parser.add_argument("--debugger", type=Path)
+    parser.add_argument("--extension-layout", choices=("legacy", "nested"), default="legacy",
+                        help="Extension declaration to exercise in the backend extension phases.")
     checks = {"sources": verify_sources, "model": verify_model, "profiles": verify_profile_modes,
               "docs": verify_documentation,
-              "generate": verify_generation, "recipe": verify_recipe, "xmake": verify_xmake,
+              "generate": verify_generation, "recipe": verify_recipe, "local-settings": verify_local_settings,
+              "toolchain-settings": verify_toolchain_settings, "xmake": verify_xmake,
               "bazel": verify_bazel, "bazel-drift": verify_bazel_drift, "native-drift": verify_native_drift,
-              "migration": verify_migration,
+              "migration": verify_migration, "bazel-ownership": verify_bazel_ownership,
               "prepare": verify_preparation, "wheel": verify_cli_wheel, "dependency-locks": verify_dependency_locks,
               "conan-extension": verify_conan_extension, "xmake-extension": verify_xmake_extension,
-              "bazel-extension": verify_bazel_extension, "packaging": verify_packaging,
+              "bazel-extension": verify_bazel_extension, "extension-identity": verify_extension_identity,
+              "packaging": verify_packaging,
               "package-consumers": verify_package_consumers, "ide-workspace": verify_ide_workspace,
               "matrix": verify_matrix, "end-to-end": verify_end_to_end,
               "launch-model": verify_launch_model, "named-ide": verify_named_ide, "solution-exports": verify_solution_exports,

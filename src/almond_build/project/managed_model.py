@@ -1,6 +1,7 @@
 """Read and resolve the portable project model used by all native adapters."""
 
 import re
+import runpy
 import tomllib
 from pathlib import Path, PurePosixPath
 
@@ -15,6 +16,7 @@ REFERENCE = re.compile(r"[a-z0-9][a-z0-9_+.-]*/[^\r\n/]+(?:@[^\r\n/]+/[^\r\n/]+)
 FILES = ("sources", "exclude_sources", "headers", "public_includes", "private_includes", "resources")
 INTERFACE = ("public_defines", "private_defines", "deps", "public_deps", "syslinks", "cflags", "cxxflags")
 ATTRIBUTES = (*FILES, *INTERFACE)
+BAZEL_RUNFILES_VARIABLES = {"RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "RUNFILES_MANIFEST_ONLY"}
 
 
 def fail(field, message):
@@ -206,11 +208,35 @@ def bazel_extension_path(root, path, model):
             )
 
 
-def extensions(root, rows, model):
+def extension_declarations(data):
+    """Return each extension's source field and attributes with an explicit backend."""
+    sections = [("extensions", data.get("extensions", {}), None)]
+    for backend in (*BACKENDS, "conan"):
+        section = table(data.get(backend, {}), backend)
+        sections.append((f"{backend}.extensions", section.get("extensions", {}), backend))
+
+    declarations = {}
+    for section, rows, backend in sections:
+        for name, row in table(rows, section).items():
+            field = f"{section}.{name}"
+            identifier(name, field)
+            table(row, field)
+            if name in declarations:
+                previous = declarations[name][0]
+                fail(field, f"duplicate extension {name!r}, already declared at {previous}")
+            if backend is not None:
+                if "backend" in row:
+                    fail(f"{field}.backend", "the containing table already selects the backend")
+                row = {"backend": backend, **row}
+            declarations[name] = (field, row)
+    return declarations
+
+
+def extensions(root, declarations, model):
     result = {}
-    for name, row in table(rows, "extensions").items():
-        field = f"extensions.{name}"
-        identifier(name, field)
+    # Native execution already reads model.json in name order. Use the same
+    # sequence when generating the Bazel load statements.
+    for name, (field, row) in sorted(declarations.items()):
         table(row, field, ("backend", "path", "symbol", "stage", "targets", "when", "inputs", "outputs",
                            "sources", "resources"))
         backend = choice(row.get("backend"), ("conan", *model["project"]["backends"]), f"{field}.backend")
@@ -255,9 +281,18 @@ def extensions(root, rows, model):
 def parse_model(root, data):
     root = root.resolve()
     table(data, "almond.toml")
+    if __package__:
+        from .tool_settings import split_settings
+    else:
+        split_settings = runpy.run_path(str(Path(__file__).with_name("tool_settings.py")))["split_settings"]
+    data, _ = split_settings(data)
     schema = choice(data.get("schema"), MANIFEST_SCHEMAS, "schema")
-    fields = ("schema", "project", "package", "profiles", "options", "targets", "dependencies", "extensions", "bazel")
+    fields = ("schema", "project", "package", "profiles", "options", "targets", "dependencies", "extensions",
+              "xmake", "bazel", "conan")
     table(data, "almond.toml", (*fields, "launch", "ide") if schema == MANIFEST_SCHEMA else fields)
+    for backend in ("xmake", "conan"):
+        table(data.get(backend, {}), backend, ("extensions",))
+    bazel = table(data.get("bazel", {}), "bazel", ("extensions", "modules"))
     project = table(data.get("project"), "project", ("backends", "backend", "cppstd", "default_profile"))
     backends = strings(project.get("backends", []), "project.backends")
     if not backends:
@@ -321,8 +356,8 @@ def parse_model(root, data):
             for edge in scope.get("deps", []) + scope.get("public_deps", []):
                 choice(edge, model["targets"], f"targets.{key}.deps")
     model["dependencies"] = requirements(data.get("dependencies", {}), model)
-    model["extensions"] = extensions(root, data.get("extensions", {}), model)
-    bazel = table(data.get("bazel", {}), "bazel", ("modules",))
+    declarations = extension_declarations(data)
+    model["extensions"] = extensions(root, declarations, model)
     model["bazel"] = {"modules": {identifier(key, "bazel.modules"): text(version, f"bazel.modules.{key}") for
                                   key, version in table(bazel.get("modules", {}), "bazel.modules").items()}}
     if schema == MANIFEST_SCHEMA:
@@ -332,7 +367,7 @@ def parse_model(root, data):
             model["ide"] = {"solution_dir": project_relative_directory(ide["solution_dir"], "ide.solution_dir")}
     for profile in model["profiles"]:
         for backend in backends:
-            resolve_model(model, profile, backend)
+            resolve_model(model, profile, backend, extension_locations=declarations)
     return model
 
 
@@ -341,7 +376,7 @@ def launch_definitions(rows, targets):
     for key, row in table(rows, "launch").items():
         field = f"launch.{key}"
         identifier(key, field)
-        table(row, field, ("target", "working_dir", "args"))
+        table(row, field, ("target", "working_dir", "args", "env"))
         target = choice(row.get("target"), targets, f"{field}.target")
         directory = project_relative_directory(row.get("working_dir", "."), f"{field}.working_dir")
         arguments = array(row.get("args", []), f"{field}.args")
@@ -349,7 +384,26 @@ def launch_definitions(rows, targets):
             if not isinstance(value, str) or any(char in value for char in "\0\r\n"):
                 fail(f"{field}.args[{index}]", "expected a single-line string")
         launches[key] = {"target": target, "working_dir": directory, "args": arguments}
+        if "env" in row:
+            launches[key]["env"] = launch_environment(row["env"], f"{field}.env")
     return launches
+
+
+def launch_environment(row, field):
+    result = {}
+    for name, value in table(row, field).items():
+        key = f"{field}.{name}"
+        if not name or not name.isprintable() or name != name.strip() or "=" in name:
+            fail(key, "expected an environment variable name")
+        normalized = name.upper()
+        if normalized in BAZEL_RUNFILES_VARIABLES:
+            fail(key, "reserved for Bazel runfiles")
+        if normalized in result:
+            fail(key, "duplicate Windows environment variable name (case insensitive)")
+        if not isinstance(value, str) or re.search(r"[\x00-\x08\x0a-\x1f\ufffe\uffff]", value):
+            fail(key, "expected a single-line string")
+        result[normalized] = value
+    return result
 
 
 def load_model(root):
@@ -368,7 +422,7 @@ def matches(condition, context):
     return all(context["options"][key] == value for key, value in condition.get("options", {}).items())
 
 
-def resolve_model(model, profile=None, backend=None, overrides=None):
+def resolve_model(model, profile=None, backend=None, overrides=None, *, extension_locations=None):
     project = model["project"]
     profile = choice(profile or project["default_profile"], model["profiles"], "profile")
     backend = choice(backend or project["backend"], project["backends"], "backend")
@@ -429,14 +483,15 @@ def resolve_model(model, profile=None, backend=None, overrides=None):
         for key, extension in selected_extensions.items():
             if extension["backend"] != "bazel":
                 continue
+            field = extension_locations[key][0] if extension_locations else f"extensions.{key}"
             for target in (key for key in extension["targets"] if key in targets):
                 for label in extension["sources"] + extension["resources"]:
                     row = targets[target]
                     destination = f"//{row['bazel_package']}:{row['name']}"
                     if label == destination or (label in extension["sources"] and label in managed_labels):
-                        fail(f"extensions.{key}", f"{label} conflicts with a managed label on target {target}")
+                        fail(field, f"{label} conflicts with a managed label on target {target}")
                     if (target, label) in attached:
-                        fail(f"extensions.{key}", f"{label} is already attached to target {target}")
+                        fail(field, f"{label} is already attached to target {target}")
                     attached.add((target, label))
     return {"configuration": context, "targets": {key: targets[key] for key in ordered},
             "dependencies": dependencies, "extensions": selected_extensions,

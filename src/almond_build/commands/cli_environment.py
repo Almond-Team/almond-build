@@ -9,7 +9,7 @@ from pathlib import Path
 from almond_build.integrations.configuration import discover_profile_environment
 from almond_build.project.project_config import Project, workspace_root
 from almond_build.integrations.tools import (
-    DEFAULT_MANIFEST, bazel_command, discover_tools, prepare_tools, read_manifest, tool_overrides,
+    DEFAULT_MANIFEST, bazel_command, project_tools, read_manifest, tool_overrides,
 )
 from almond_build.integrations.windows import add_windows_arguments
 
@@ -57,13 +57,11 @@ def environment_command(args):
     if "conan" not in overrides and local_conan.is_file():
         overrides["conan"] = local_conan
 
-    report = {} if args.action == "tools" else discover_profile_environment(args, manifest)
+    window_options = project.tools.windows_options(args) if project else args
+    report = {} if args.action == "tools" else discover_profile_environment(window_options, manifest)
     if project is not None:
         report["profile"], _ = project.profile(args.profile)
-    if args.action == "setup":
-        tools = prepare_tools(entries, cache, overrides, offline=args.offline)
-    else:
-        tools = discover_tools(entries, cache, overrides)
+    tools = project_tools(project, entries, cache, overrides, prepare=args.action == "setup", offline=args.offline)
     report.update(backend=backend, cache=str(cache), tools=tools)
     if "bazel" in entries:
         report["bazel_command"] = bazel_command(tools, cache, entries["bazel"])

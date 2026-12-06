@@ -7,14 +7,36 @@ import tempfile
 from pathlib import Path
 
 from almond_build.integrations.bazel_config import bazel_settings, check_conan_configuration
-from almond_build.integrations.conan_graph import profiles, run_logged, write_json
+from almond_build.integrations.conan_graph import profiles, read_json, run_logged, write_json
 from .managed_guard import SELECTION, verify_prepared
 from .managed_model import resolve_model
 from .project_dependencies import export_integration, option_arguments, project_conan, remote_arguments, sync_vendor
 from .project_templates import bazel_repository
-from almond_build.integrations.tools import DEFAULT_MANIFEST, bazel_command, discover_tools, prepare_tools, read_manifest
+from .tool_settings import bazel_flags, xmake_flags
+from almond_build.integrations.tools import DEFAULT_MANIFEST, bazel_command, find_tool, project_tools, read_manifest
 from almond_build.integrations.windows import SetupError
 from almond_build.integrations.xmake_config import xmake_environment, xmake_executable
+
+
+def workspace_build_id(root):
+    return hashlib.sha256(os.path.normcase(str(root)).encode()).hexdigest()[:16]
+
+
+def xmake_output_directory(project, prepared):
+    base = project.tools.select("xmake.output_root")
+    if base is None or project.backend != "xmake":
+        return None
+    digest = prepared["configuration"]["key"].rsplit("-", 1)[-1]
+    return base / workspace_build_id(project.root) / digest
+
+
+def xmake_output_matches(project, prepared, metadata):
+    receipt = metadata / "almond-cli-xmake.json"
+    expected = xmake_output_directory(project, prepared)
+    if not receipt.is_file():
+        return expected is None
+    stored = read_json(receipt).get("ALMOND_XMAKE_WORKDIR")
+    return (Path(stored) if stored else None) == expected
 
 
 def install_dependencies(project, prepared, *, offline=False, build_missing=False, remote=None):
@@ -34,10 +56,12 @@ def install_dependencies(project, prepared, *, offline=False, build_missing=Fals
         builds.append("--build=editable")
     if not builds:
         builds.append("--build=never")
+    builddir = xmake_output_directory(project, prepared)
+    config = ["-c:h", f"user.almond:xmake_workdir={builddir}"] if builddir is not None else []
     result = conan.run("install", project.root, *profiles(profile_dir), *option_arguments(project.root),
-                       *remote_arguments(offline, remote), "--lockfile", lock, *builds,
+                       *remote_arguments(offline, remote), "--lockfile", lock, *builds, *config,
                        "-of", output, "--format=json", log=profile_dir / "conan-install.log")
-    metadata = dependency_metadata(project, prepared)
+    metadata = dependency_metadata(project, prepared, check_xmake_workdir=False)
     if project.backend == "bazel" and not project.manifest:
         packages = {}
         for node in json.loads(result.stdout)["graph"]["nodes"].values():
@@ -55,15 +79,20 @@ def install_dependencies(project, prepared, *, offline=False, build_missing=Fals
         environment = {
             "XMAKE_CONFIGDIR": str(config_directory), "XMAKE_GLOBALDIR": str(project.root / "build/xmake-global"),
         }
-        if project.manifest:
+        if project.manifest or project.tools.select("tools.xmake.path") is not None:
             environment["ALMOND_XMAKE_PATH"] = managed_xmake_executable(project, offline=offline)
+        if builddir is not None:
+            if not project.manifest:
+                toolchain = metadata / "almond-toolchain.json"
+                write_json(toolchain, {**read_json(toolchain), "builddir": builddir.as_posix()})
+            environment["ALMOND_XMAKE_WORKDIR"] = str(builddir)
         write_json(metadata / "almond-cli-xmake.json", environment)
     return metadata
 
 
 def managed_xmake_executable(project, *, offline):
     entry = read_manifest(DEFAULT_MANIFEST)["tools"]["xmake"]
-    tool = prepare_tools({"xmake": entry}, project.root / "build/tools", {}, offline=offline)["xmake"]
+    tool = project_tools(project, {"xmake": entry}, project.root / "build/tools", prepare=True, offline=offline)["xmake"]
     if not tool["path"]:
         raise SetupError("\n".join(tool["diagnostics"]) + "\nRun almond env setup for the Xmake backend.")
     return tool["path"]
@@ -87,7 +116,7 @@ def native_target(project, prepared, identifier=None):
     return target["name"]
 
 
-def dependency_metadata(project, prepared):
+def dependency_metadata(project, prepared, *, check_xmake_workdir=True):
     output = install_output(project, prepared)
     marker = "almond-toolchain.json" if project.backend == "xmake" else "almond-bazel.json"
     directories = [path.parent for path in output.glob(f"**/{marker}")]
@@ -97,6 +126,8 @@ def dependency_metadata(project, prepared):
         data = prepared["configuration"]["managed"]
         expected = {key: data[key] for key in ("profile", "backend", "options")}
         verify_prepared(project.root, directories[0] / SELECTION, expected)
+    if check_xmake_workdir and project.backend == "xmake" and not xmake_output_matches(project, prepared, directories[0]):
+        raise SetupError("The Xmake output directory changed. Run almond build configure for the selected profile.")
     return directories[0]
 
 
@@ -105,9 +136,11 @@ def install_output(project, prepared):
     return project.root / "build/conan" / project.backend / digest
 
 
-def xmake_run(project, metadata, operation, arguments=(), *, log=True):
+def xmake_run(project, metadata, operation, arguments=(), *, log=True, cache_enabled=None):
     data, environment = xmake_environment(metadata)
-    executable = xmake_executable(environment)
+    settings = getattr(project, "tools", None)
+    executable = (find_tool(project, "xmake") if settings and settings.select("tools.xmake.path") is not None else
+                  xmake_executable(environment))
     if operation == "f":
         options = {
             "plat": data["platform"], "arch": data["arch"], "toolchain": data["toolchain"],
@@ -117,6 +150,8 @@ def xmake_run(project, metadata, operation, arguments=(), *, log=True):
             "almond_conan_dir": metadata.as_posix(),
         }
         arguments = ("-y", *(f"--{name}={value}" for name, value in options.items()), *arguments)
+    if settings:
+        arguments = (*xmake_flags(settings, operation, cache_enabled=cache_enabled), *arguments)
     return run_logged([executable, operation, "-P", project.root, *arguments],
                       metadata / f"xmake-{operation}.log" if log else None, cwd=project.root, env=environment)
 
@@ -125,10 +160,7 @@ def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_
     cache = tool_cache or project.root / "build/tools"
     manifest = read_manifest(DEFAULT_MANIFEST)["tools"]
     entries = {name: manifest[name] for name in ("bazelisk", "bazel")}
-    if prepare:
-        selected = prepare_tools(entries, cache, {}, offline=offline)
-    else:
-        selected = discover_tools(entries, cache, {})
+    selected = project_tools(project, entries, cache, prepare=prepare, offline=offline)
     tool = bazel_command(selected, cache, entries["bazel"])
     if not tool:
         diagnostics = [message for row in selected.values() for message in row["diagnostics"]]
@@ -138,15 +170,21 @@ def bazel_invocation(project, prepared, *, offline=False, prepare=False, output_
     flags.append("--repo_contents_cache=")
     if offline:
         flags.append("--repository_disable_download")
-    digest = selected_configuration["key"].rsplit("-", 1)[-1]
-    workspace_id = hashlib.sha256(os.path.normcase(str(project.root)).encode()).hexdigest()[:16]
-    base = Path(os.environ.get("ALMOND_BAZEL_OUTPUT_ROOT", str(Path(tempfile.gettempdir()) / "almond-bazel")))
-    output_root = (output_root or base / workspace_id / digest).resolve()
-    if output_root.is_relative_to(project.root):
-        raise SetupError(f"Bazel output root {output_root} must be outside the project.")
+    output_root = bazel_output_directory(project, prepared, output_root)
     command = [tool["path"], f"--output_user_root={output_root}"]
     environment = os.environ | tool["environment"] | native_env
     return command, flags, environment
+
+
+def bazel_output_directory(project, prepared, output_root=None):
+    digest = prepared["configuration"]["key"].rsplit("-", 1)[-1]
+    workspace_id = workspace_build_id(project.root)
+    default_base = Path(os.environ.get("ALMOND_BAZEL_OUTPUT_ROOT", str(Path(tempfile.gettempdir()) / "almond-bazel")))
+    base = project.tools.select("bazel.output_root", fallback=default_base)
+    output_root = (output_root or base / workspace_id / digest).resolve()
+    if output_root.is_relative_to(project.root):
+        raise SetupError(f"Bazel output root {output_root} must be outside the project.")
+    return output_root
 
 
 def bazel_run(project, prepared, metadata, operation, arguments=(), *, offline=False,
@@ -164,7 +202,8 @@ def bazel_run(project, prepared, metadata, operation, arguments=(), *, offline=F
         flags = ["--repo_contents_cache="]
         if offline:
             flags.append("--repository_disable_download")
-    return run_logged([*command, operation, f"--lockfile_mode={lock_mode}", *flags, *arguments],
+    return run_logged([*command, operation, f"--lockfile_mode={lock_mode}", *flags,
+                       *bazel_flags(project.tools, operation), *arguments],
                       metadata / f"bazel-{operation}.log", cwd=project.root, env=environment)
 
 
@@ -172,7 +211,8 @@ def bzlmod_run(project, *, mode, offline=False, tool_cache=None):
     prepared = project.prepare()
     command, _, env = bazel_invocation(project, prepared, offline=offline, prepare=True, tool_cache=tool_cache)
     flags = ["--repository_disable_download"] if offline else []
-    return run_logged([*command, "--batch", "mod", "deps", "--repo_contents_cache=", f"--lockfile_mode={mode}", *flags],
+    return run_logged([*command, "--batch", "mod", "deps", "--repo_contents_cache=", f"--lockfile_mode={mode}",
+                       *flags, *bazel_flags(project.tools, "mod")],
                       project.root / "build/conan/logs/bzlmod.log", cwd=project.root, env=env)
 
 

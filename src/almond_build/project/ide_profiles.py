@@ -1,13 +1,13 @@
 """Resolve the configurations and target identities of an IDE solution."""
 
 import os
-from argparse import Namespace
 from dataclasses import dataclass
 
 from almond_build.integrations.configuration import discover_profile_environment
-from almond_build.integrations.tools import DEFAULT_MANIFEST, bazel_command, discover_tools, read_manifest
+from almond_build.integrations.tools import DEFAULT_MANIFEST, bazel_command, project_tools, read_manifest
 from almond_build.integrations.windows import SetupError
 from almond_build.project.managed_model import resolve_model
+from almond_build.project.tool_settings import ToolSettings
 
 
 @dataclass
@@ -85,12 +85,12 @@ def check_toolchain(project, profiles, *, offline):
         if not manifest.get(field):
             raise SetupError(f"Tool manifest must specify {field}.")
     try:
-        discover_profile_environment(Namespace(vs_root=None, msvc_toolset=None, clang_cl=None,
-                                               sdk_root=None, sdk_version=None), manifest)
+        settings = project.tools if project else ToolSettings()
+        discover_profile_environment(settings.windows_options(), manifest)
         if offline:
             cache = project.root / "build/tools"
             names = ("xmake",) if project.backend == "xmake" else ("bazelisk", "bazel")
-            tools = discover_tools({name: manifest["tools"][name] for name in names}, cache, {})
+            tools = project_tools(project, {name: manifest["tools"][name] for name in names}, cache)
             available = (tools["xmake"]["path"] if project.backend == "xmake" else
                          bazel_command(tools, cache, manifest["tools"]["bazel"]))
             if not available:

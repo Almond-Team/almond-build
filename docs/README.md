@@ -14,6 +14,7 @@
 
 ## Справочник
 
+- [Манифест `almond.toml`, настройки инструментов и расположение артефактов](reference/almond-toml.md)
 - [Реестр зависимостей](reference/dependencies.md)
 - [Лицензирование проекта, зависимостей и CodeQL CLI](reference/licensing.md)
 

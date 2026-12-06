@@ -152,6 +152,7 @@ def editable_command(args):
 
 
 def editable_add(project, entries, args):
+    remote = remote_arguments(args.offline, args.remote, project=project)
     name = name_of(args.conan_ref)
     if "#" in args.conan_ref or args.conan_ref in entries:
         raise SetupError("Choose a new exact Conan reference without a recipe revision.")
@@ -189,7 +190,7 @@ def editable_add(project, entries, args):
         add_requirement(declarations, "host", direct[0]["reference"], args.component, args.target,
                         managed=bool(manifest_edit), visibility=args.visibility)
     entries[args.conan_ref] = relative
-    plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+    plan = create_candidate(project, remote, declarations=declarations,
                             manifest_edit=manifest_edit,
                             local_files={MANIFEST: json.dumps(entries, indent=2) + "\n"},
                             expected_inputs=(relative,))
@@ -200,6 +201,7 @@ def editable_add(project, entries, args):
 
 
 def editable_update(project, entries, args):
+    remote = remote_arguments(args.offline, args.remote, project=project)
     reference, relative = next(iter(choose(entries, args.name).items()))
     path = checkout_path(project.root, relative)
     old = gitlink(project.root, relative)
@@ -235,7 +237,7 @@ def editable_update(project, entries, args):
             if source_reference.split("#", 1)[0] != reference:
                 raise SetupError(f"Commit changes Conan identity to {source_reference}. Add it as a new dependency.")
         name = name_of(reference)
-        plan = create_candidate(project, remote_arguments(args.offline, args.remote), update=name, clean=True,
+        plan = create_candidate(project, remote, update=name, clean=True,
                                 expected_inputs=(relative,),
                                 git_change={"path": relative, "old": old, "new": commit})
         plan["profiles"]["git"] = {"path": relative, "before": old, "after": commit}

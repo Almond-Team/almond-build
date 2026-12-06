@@ -120,7 +120,7 @@ def xmake_solution(args):
     solution = solutions[0]
     profile_command = solution.parent / "xmake-profile.cmd"
     conan_dir = args.conan_dir
-    launcher = ide_action(args, "xmake")
+    launcher = ide_action(args, "xmake", xmake_builddir=prepared["builddir"])
     legacy = [
         "@echo off", "setlocal",
         f'if not exist "{conan_dir / "almond-toolchain.json"}" goto missing',
@@ -133,7 +133,7 @@ def xmake_solution(args):
         "echo Run conan install with the corresponding host/build profiles. 1>&2",
         "exit /b 1", "",
     ]
-    command = ["@echo off", subprocess.list2cmdline(launcher) + " %*", "exit /b %ERRORLEVEL%", ""]
+    command = ["@echo off", subprocess.list2cmdline(launcher).replace("%", "%%") + " %*", "exit /b %ERRORLEVEL%", ""]
     write_text(profile_command, "\n".join(command if args.almond_profile else legacy))
     dll_path = debugger_path([*map(Path, prepared.get("runtime_dirs", [])), *args.dll_dir])
     for project in solution.parent.rglob("*.vcxproj"):
@@ -184,12 +184,14 @@ def msbuild_list(values):
     return ";".join(value.translate(escaped) for value in values)
 
 
-def ide_action(args, backend):
+def ide_action(args, backend, *, xmake_builddir=None):
     command = [sys.executable, "-B", str(resource_root() / "scripts/ide_action.py"),
                "--workspace", str(args.workspace), "--profile", args.almond_profile or "",
                "--expected", args.almond_key or ""]
     if args.output_user_root is not None:
         command.extend(("--output-user-root", str(args.output_user_root)))
+    if xmake_builddir is not None:
+        command.extend(("--expected-xmake-builddir", str(xmake_builddir)))
     return [*command, backend]
 
 

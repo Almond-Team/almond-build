@@ -4,7 +4,6 @@ import hashlib
 import json
 import re
 import tomllib
-from argparse import Namespace
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -12,10 +11,11 @@ from almond_build.integrations.configuration import MODES, configuration, discov
 from almond_build.integrations.instrumentation import DIAGNOSTIC_MODES
 from .managed_guard import verify_generated
 from .managed_model import BASE_MODES, parse_model, profile_ide_name, resolve_model
+from .tool_settings import PROJECT_CONFIG, ToolSettings, read_document
 from almond_build.integrations.tools import DEFAULT_MANIFEST, read_manifest
 from almond_build.integrations.windows import SetupError
 
-CONFIG_NAME = "almond.toml"
+CONFIG_NAME = PROJECT_CONFIG
 BACKENDS = ("xmake", "bazel")
 STANDARDS = (20, 23)
 KINDS = ("app", "library")
@@ -71,11 +71,13 @@ class Project:
     managed_requirements: bool
     manifest: dict | None = None
     ide_names: dict[str, str] = field(default_factory=dict)
+    tools: ToolSettings = field(default_factory=ToolSettings)
 
     @classmethod
     def load(cls, start=None, backend=None):
         root = workspace_root(start)
-        document = tomllib.loads((root / CONFIG_NAME).read_text(encoding="utf-8"))
+        document = read_document(root / CONFIG_NAME)
+        tools = ToolSettings.from_document(root, document)
         if "schema" in document:
             model = parse_model(root, document)
             settings = model["project"]
@@ -86,7 +88,7 @@ class Project:
                 "app" if target["kind"] in {"executable", "test"} else "library",
                 settings["default_profile"],
                 {name: Profile.from_table(row, settings["cppstd"]) for name, row in model["profiles"].items()},
-                True, model, _ide_names(document["profiles"]),
+                True, model, _ide_names(document["profiles"]), tools,
             )
             return project.for_backend(backend)
         row = document.get("project", {})
@@ -110,7 +112,7 @@ class Project:
         if type(managed) is not bool:
             raise SetupError(f"dependencies.managed must be true or false in {root / CONFIG_NAME}.")
         return cls(root, name, default_backend, cppstd, kind, default, profiles, managed,
-                   ide_names=_ide_names(tables)).for_backend(backend)
+                   ide_names=_ide_names(tables), tools=tools).for_backend(backend)
 
     @property
     def backends(self):
@@ -129,6 +131,11 @@ class Project:
 
     def prepare(self, name=None, overrides=None):
         name, profile = self.profile(name)
+        if self.backend == "bazel":
+            output_root = self.tools.select("bazel.output_root")
+            if output_root is not None and output_root.is_relative_to(self.root):
+                source = self.tools.sources["bazel.output_root"]
+                raise SetupError(f"{source}: bazel.output_root {output_root} must be outside the project.")
         managed = None
         if self.manifest:
             managed = resolve_model(self.manifest, name, self.backend)["configuration"]
@@ -136,11 +143,8 @@ class Project:
                 raise SetupError(f"Profile {name} has no prepared CLI toolchain for "
                                  f"{managed['platform']}/{managed['arch']}.")
             generated = verify_generated(self.root)
-        defaults = dict(vs_root=None, msvc_toolset=None, clang_cl=None, sdk_root=None, sdk_version=None)
-        if overrides is not None:
-            defaults.update({key: getattr(overrides, key, None) for key in defaults})
         manifest = read_manifest(DEFAULT_MANIFEST)
-        windows = discover_profile_environment(Namespace(**defaults), manifest)
+        windows = discover_profile_environment(self.tools.windows_options(overrides), manifest)
         selected = configuration(windows, profile.compiler, profile.cppstd, profile.mode, profile.runtime)
         if managed is not None:
             lock = self.root / "conan.lock"

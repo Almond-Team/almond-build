@@ -150,7 +150,7 @@ def add_manifest_requirement(declarations, context, name, reference, component, 
 
 def edit_command(args):
     project = Project.load(args.workspace)
-    remote = remote_arguments(args.offline, args.remote)
+    remote = remote_arguments(args.offline, args.remote, project=project)
     if args.action == "update" and not args.to:
         if args.name and not NAME.fullmatch(args.name):
             raise SetupError(f"Expected a package name, got {args.name!r}.")
@@ -194,7 +194,8 @@ def options_command(args):
     if not equals or ":" not in key or not value:
         raise SetupError("Expected an option assignment such as library/*:shared=True.")
     options[key] = value
-    plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+    plan = create_candidate(project, remote_arguments(args.offline, args.remote, project=project),
+                            declarations=declarations,
                             manifest_edit=manifest_edit)
     return present(project, plan, args.preview, confirm=True)
 

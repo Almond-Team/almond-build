@@ -11,7 +11,7 @@ from almond_build.project.project_builder import install_dependencies
 from almond_build.project.project_config import Project
 from almond_build.project.project_dependencies import (
     create_lock, export_integration, option_arguments, profile_rows, project_conan, remote_arguments, sync_vendor,
-    verify_lock,
+    selected_remote, verify_lock,
 )
 from almond_build.integrations.windows import SetupError
 
@@ -80,27 +80,32 @@ def register(commands):
 def resolution_arguments(parser):
     parser.add_argument("--profile", help="Select a declared project profile")
     sources = parser.add_mutually_exclusive_group()
-    sources.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
-    sources.add_argument("--remote", help="Use this registered Conan remote during resolution")
+    sources.add_argument("--offline", action="store_true",
+        help="Use local tools and cached dependencies. Ignore conan.default_remote",
+    )
+    sources.add_argument("--remote",
+        help="Use this remote in the project Conan home. Overrides conan.default_remote",
+    )
 
 
 def dependencies_command(args):
     project = Project.load(args.workspace, args.backend)
+    remote = selected_remote(project, args.offline, args.remote)
     prepared = project.prepare(args.profile)
     if args.action == "sync":
         metadata = install_dependencies(project, prepared, offline=args.offline,
-                                        build_missing=args.build_missing, remote=args.remote)
+                                        build_missing=args.build_missing, remote=remote)
         emit({"metadata": metadata, **prepared})
         return 0
     lock = project.root / "conan.lock"
     if not lock.is_file():
         raise SetupError(f"Missing {lock}. Run almond deps lock create.")
     directory = Path(prepared["profiles"]["directory"])
-    remote = remote_arguments(args.offline, args.remote)
     conan = project_conan(project)
     export_integration(project)
     sync_vendor(project)
-    graph = conan.graph(project.root, [*profiles(directory), *option_arguments(project.root), *remote, "--lockfile", lock],
+    graph = conan.graph(project.root, [*profiles(directory), *option_arguments(project.root),
+                                      *remote_arguments(args.offline, remote), "--lockfile", lock],
                         directory / "dependency-graph.json")
     if error := graph_error(graph):
         raise SetupError(f"Conan graph could not be resolved: {error}. Report: {directory / 'dependency-graph.json'}")
@@ -122,8 +127,9 @@ def dependencies_command(args):
 
 def lock_command(args):
     project = Project.load(args.workspace)
+    remote = selected_remote(project, args.offline, args.remote)
     if args.operation == "create":
-        emit({"lock": create_lock(project, offline=args.offline, remote_name=args.remote)})
+        emit({"lock": create_lock(project, offline=args.offline, remote_name=remote)})
         return 0
     lock = project.root / "conan.lock"
     if not lock.is_file():
@@ -136,7 +142,7 @@ def lock_command(args):
     export_integration(project)
     sync_vendor(project)
     verify_lock(project_conan(project), project.root, lock, rows,
-                remote_arguments(args.offline, args.remote), log_dir)
+                remote_arguments(args.offline, remote), log_dir)
     emit({"lock": lock, "profiles": [name for name, _ in rows]})
     return 0
 

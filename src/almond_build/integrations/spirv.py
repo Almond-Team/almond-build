@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .conan_graph import read_json, run_logged, write_json
-from .tools import DEFAULT_CACHE, artifact_sha256, cached_tool, read_manifest, verified_cache
+from .tools import DEFAULT_CACHE, artifact_sha256, cached_tool, find_tool, read_manifest, verified_cache
 from .windows import SetupError
 
 
@@ -55,7 +55,7 @@ def slang_entry(manifest):
         raise SetupError(f"No Slang release is pinned in {manifest}.") from error
 
 
-def shader_tools(args, source):
+def shader_tools(args, source, *, project=None):
     language = source.suffix.lower().removeprefix(".")
     root = args.vulkan_sdk or os.environ.get("VULKAN_SDK")
     directories = [Path(root).resolve() / "Bin"] if root else []
@@ -64,6 +64,8 @@ def shader_tools(args, source):
             raise SetupError("A .slang source requires slangc. Use --slangc to select it.")
         if args.slangc:
             compiler = external_tool("slangc.exe", args.slangc)
+        elif project and project.tools.select("tools.slangc.path") is not None:
+            compiler = Path(find_tool(project, "slangc", {"slangc": slang_entry(args.manifest)}))
         else:
             entry = read_manifest(args.manifest).get("optional_tools", {}).get("slangc")
             candidate = cached_tool(args.shader_cache_dir, "slangc", entry) if entry else None

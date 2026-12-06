@@ -37,10 +37,21 @@ def register(commands):
         help="Generate API documentation with Doxygen",
         description="Generate API documentation with Doxygen",
     )
-    docs.add_argument("--config", type=Path, default=Path("Doxyfile"),
-        help="Doxygen configuration relative to the project, Doxyfile by default",
+    docs.add_argument("--config", type=Path,
+        help="Doxygen file relative to the project or absolute. Overrides quality.doxygen_config. "
+             "Defaults to the project Doxyfile when neither is specified",
     )
     parser.set_defaults(handler=quality_command)
+
+
+def quality_config(project, field, fallback, *, explicit=None):
+    key = f"quality.{field}_config"
+    path = project.tools.select(key, explicit=explicit, fallback=fallback)
+    path = project.root / path
+    origin = "--config" if explicit is not None else project.tools.sources.get(key)
+    if origin and not path.is_file():
+        raise SetupError(f"{origin}: {key}: No configuration file at {path}.")
+    return path
 
 
 def quality_command(args):
@@ -53,8 +64,9 @@ def quality_command(args):
         files = cpp_sources(root)
         if not files:
             return 0
+        config = quality_config(project, "clang_format", quality / ".clang-format")
         path = find_tool(project, "clang-format")
-        style = f"--style=file:{quality / '.clang-format'}"
+        style = f"--style=file:{config}"
         flags = ["-i"] if args.fix else ["--dry-run", "--Werror"]
         return native_call([path, style, *flags, *files], root)
     if args.action == "analyze":
@@ -63,6 +75,7 @@ def quality_command(args):
         files = cpp_sources(root)
         if not files:
             return 0
+        config = quality_config(project, "clang_tidy", quality / ".clang-tidy")
         directory = args.database or root / "compile_commands.json"
         if args.database is None and not directory.is_file():
             prepared = project.prepare(args.profile)
@@ -73,9 +86,9 @@ def quality_command(args):
         if directory.is_file():
             directory = directory.parent
         path = find_tool(project, args.tool)
-        return native_call([path, f"--config-file={quality / '.clang-tidy'}", "-p", directory, *files], root)
+        return native_call([path, f"--config-file={config}", "-p", directory, *files], root)
     if args.action == "docs":
-        config = root / args.config
+        config = quality_config(project, "doxygen", Path("Doxyfile"), explicit=args.config)
         if not config.is_file():
             raise SetupError(f"No Doxygen configuration at {config}.")
         return native_call([find_tool(project, "doxygen", tools), config], root)
@@ -84,11 +97,13 @@ def quality_command(args):
     lua = [path for path in (root / "xmake.lua",) if path.is_file()]
     bazel = [path for path in (root / "BUILD.bazel", root / "MODULE.bazel") if path.is_file()]
     for name, arguments, files in (
-        ("ruff", ("check", "--config", quality / "ruff.toml"), python),
-        ("stylua", ("--check", "--config-path", quality / "stylua.toml"), lua),
+        ("ruff", ("check", "--config"), python),
+        ("stylua", ("--check", "--config-path"), lua),
         ("buildifier", ("-mode=check",), bazel),
     ):
         if files:
+            if name in {"ruff", "stylua"}:
+                arguments = (*arguments, quality_config(project, name, quality / f"{name}.toml"))
             status = native_call([find_tool(project, name, tools), *arguments, *files], root)
             if status:
                 return status

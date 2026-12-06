@@ -9,13 +9,34 @@ from pathlib import Path
 from .arguments import without_separator
 from .output import emit
 from almond_build.integrations.conan_graph import CONAN_CLI, read_json, run_logged, write_json
+from almond_build.project.managed_guard import SELECTION
 from almond_build.project.project_builder import bazel_invocation, dependency_metadata
 from almond_build.project.project_config import Project
 from almond_build.project.project_dependencies import project_conan
+from almond_build.project.tool_settings import bazel_flags
 from almond_build.resources import resource_root
 from almond_build.integrations.tools import DEFAULT_MANIFEST, find_tool, native_call, read_manifest
 from almond_build.integrations.windows import SetupError
 from almond_build.integrations.xmake_config import xmake_environment
+
+
+BAZEL_STARTUP_VALUES = {
+    "--bazelrc", "--connect_timeout_secs", "--digest_function", "--experimental_cgroup_parent",
+    "--extra_classpath", "--failure_detail_out", "--host_jvm_args", "--install_base", "--io_nice_level",
+    "--local_startup_timeout_secs", "--macos_qos_class", "--max_idle_secs", "--output_base",
+    "--output_user_root", "--server_javabase", "--server_jvm_out",
+}
+BAZEL_PREPARED_ACTIONS = {"build", "run", "test", "cquery", "aquery", "query", "info"}
+
+
+def bazel_action(arguments):
+    remaining = iter(enumerate(arguments))
+    for index, value in remaining:
+        if value in BAZEL_STARTUP_VALUES:
+            next(remaining, None)
+        elif not value.startswith("-"):
+            return index, value
+    return None, None
 
 
 def register(commands):
@@ -29,7 +50,8 @@ def register(commands):
     )
     run = actions.add_parser("run",
         help="Run a native tool with its prepared build environment",
-        description="Run a native tool with its prepared build environment",
+        description=("Run a native tool with its prepared build environment. For Bazel build and query commands, "
+                     "first prepare the Bazel profile with almond deps sync --backend bazel."),
     )
     run.add_argument("--profile", help="Declared profile to use. Defaults to [project].default_profile")
     run.add_argument("--offline", action="store_true", help="Use available local tools and cached dependencies")
@@ -79,14 +101,23 @@ def tool_command(args):
         command = [sys.executable, "-B", "-c", CONAN_CLI]
         env = conan.env
     elif args.name == "bazel":
+        position, action = bazel_action(arguments)
+        if action in BAZEL_PREPARED_ACTIONS and project.manifest:
+            project = project.for_backend("bazel")
         prepared = project.prepare(args.profile)
         command, flags, env = bazel_invocation(project, prepared, offline=args.offline)
-        if project.backend == "bazel" and arguments[:1] and arguments[0] in {
-            "build", "run", "test", "cquery", "aquery",
-        }:
+        if project.backend == "bazel" and action in BAZEL_PREPARED_ACTIONS:
             metadata = dependency_metadata(project, prepared)
-            env["ALMOND_BAZEL_PACKAGES"] = str(metadata / "almond-bazel-packages.json")
-            arguments = [arguments[0], "--lockfile_mode=error", *flags, *arguments[1:]]
+            if project.manifest:
+                env["ALMOND_MANAGED_SELECTION"] = str(metadata / SELECTION)
+                env.pop("ALMOND_BAZEL_PACKAGES", None)
+            else:
+                env["ALMOND_BAZEL_PACKAGES"] = str(metadata / "almond-bazel-packages.json")
+                env.pop("ALMOND_MANAGED_SELECTION", None)
+            if action == "query":
+                flags = [flag for flag in flags if flag.startswith(("--repo_contents_cache=", "--repository_"))]
+            arguments = [*arguments[:position + 1], "--lockfile_mode=error", *flags,
+                         *bazel_flags(project.tools, action), *arguments[position + 1:]]
     else:
         command = [find_tool(project, args.name, entries)]
         if args.name == "xmake" and project.backend == "xmake" and arguments not in (["--version"], ["--help"]):

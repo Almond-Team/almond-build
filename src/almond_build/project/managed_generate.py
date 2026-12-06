@@ -7,10 +7,12 @@ from almond_build.integrations.configuration import MODES, workspace_write_lock,
 from almond_build.integrations.tools import DEFAULT_MANIFEST
 from .managed_guard import (
     INVENTORY, MODEL, content, current_digest, digest, inventory, managed_path, manifest_matches, manifest_state,
+    separate_launch_environment,
 )
 from .managed_model import load_model
 from .managed_xmake import quoted
 from .project_templates import render
+from .tool_settings import read_local_settings
 from almond_build.resources import package_version, resource_root
 from almond_build.integrations.windows import SetupError
 
@@ -86,7 +88,7 @@ def bazel_files(model):
 
 
 def generated_files(root, model=None):
-    model = load_model(root) if model is None else model
+    model, _ = separate_launch_environment(load_model(root) if model is None else model)
     package = Path(__file__).parent
     integration = package.parent / "integrations"
     package_type = {
@@ -97,6 +99,7 @@ def generated_files(root, model=None):
         MODEL: json_text(model),
         ".almond/managed_model.py": content(package / "managed_model.py"),
         ".almond/managed_guard.py": content(package / "managed_guard.py"),
+        ".almond/tool_settings.py": content(package / "tool_settings.py"),
         ".almond/managed_packaging.py": content(package / "managed_packaging.py"),
         "conanfile.py": render("managed-conan.py", {
             "NAME": repr(model["package"]["name"]), "VERSION": repr(model["package"]["version"]),
@@ -124,14 +127,40 @@ def generated_files(root, model=None):
     return files
 
 
+def native_build_file(path):
+    return path.is_file() or (path.is_symlink() and not path.is_dir())
+
+
+def check_bazel_build_names(root, files):
+    for name in files:
+        path = Path(name)
+        if path.name != "BUILD.bazel":
+            continue
+        native = path.with_name("BUILD")
+        if native_build_file(root / native):
+            raise SetupError(f"Generated file ownership conflict: {name} would shadow {native.as_posix()}."
+                             " Keep the native package separate or move its rules before reviewing a migration.")
+
+
 def plan_generation(root):
+    read_local_settings(root)
     manifest = managed_path(root, "almond.toml")
     source = content(manifest)
     files = generated_files(root)
+    check_bazel_build_names(root, files)
     recorded = inventory(root) or {"outputs": {}}
+    existing = {name: current_digest(root, name) for name in files}
+    unowned = [name for name, value in existing.items()
+               if Path(name).name == "BUILD.bazel" and value is not None and name not in recorded["outputs"]]
+    if unowned:
+        # A complete set with no inventory can be repaired after the inventory is lost.
+        recovered = not recorded["outputs"] and all(existing[name] == digest(value) for name, value in files.items())
+        if not recovered:
+            raise SetupError("Generated file ownership conflict: " + ", ".join(sorted(unowned)) +
+                             ". Keep the native package separate or use project adopt --managed to review migration.")
     manifest_keys = manifest_state(source)
-    if "build_manifest" in recorded and manifest_matches(manifest_keys, recorded):
-        # A display-only edit must leave the published inventory and artifact key intact.
+    if manifest_keys.keys() <= recorded.keys() and manifest_matches(manifest_keys, recorded):
+        # Equivalent changes leave the published inventory intact.
         manifest_keys = {key: recorded[key] for key in manifest_keys}
     retired = sorted(recorded["outputs"].keys() - files.keys())
     state = {
@@ -139,7 +168,8 @@ def plan_generation(root):
         "outputs": {name: digest(value) for name, value in files.items()},
     }
     files[INVENTORY] = json_text(state)
-    changes = {name: value for name, value in files.items() if current_digest(root, name) != digest(value)}
+    existing[INVENTORY] = current_digest(root, INVENTORY)
+    changes = {name: value for name, value in files.items() if existing[name] != digest(value)}
     removals = [name for name in retired if current_digest(root, name) is not None]
     owned = recorded["outputs"]
     conflicts = []
@@ -154,6 +184,9 @@ def generate(root, *, check=False, restore=False):
     root = Path(root).resolve()
     if check:
         return _generate(root, check=True, restore=False)
+    # On a case-insensitive filesystem, a root BUILD can block the build/ lock directory.
+    if native_build_file(root / "BUILD"):
+        check_bazel_build_names(root, generated_files(root))
     with workspace_write_lock(root / "build/conan/review"):
         return _generate(root, check=False, restore=restore)
 

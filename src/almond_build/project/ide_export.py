@@ -11,6 +11,7 @@ from pathlib import Path
 from almond_build.integrations.conan_graph import run_logged
 from almond_build.integrations.configuration import workspace_write_lock
 from almond_build.integrations.windows import SetupError
+from almond_build.project.ide_launch import LAUNCH_RECEIPT, launch_profile, launch_receipt
 from almond_build.project.ide_profiles import check_labels, check_toolchain, profile_matrix, selected_targets
 from almond_build.project.ide_projects import project_entries, project_xml, publish, read_projects, solution_text
 from almond_build.project.project_builder import bazel_invocation, bazel_run, install_dependencies, xmake_run
@@ -35,10 +36,11 @@ def native_bazel_targets(project, prepared, metadata, offline):
 
 def prepare_fragment(project, profile, args, targets, launch, directory, staged):
     prepared = project.prepare(profile.name)
+    key = prepared["configuration"]["key"]
     metadata = install_dependencies(project, prepared, offline=args.offline, build_missing=args.build_missing)
     arguments = [sys.executable, "-B", "-m", "almond_build.project.solutions", project.backend,
                  "--workspace", project.root, "--conan-dir", metadata, "--output", staged,
-                 "--almond-profile", profile.name, "--almond-key", prepared["configuration"]["key"]]
+                 "--almond-profile", profile.name, "--almond-key", key]
     if project.manifest:
         arguments.append("--managed")
     if launch and launch.target in profile.runnable:
@@ -60,7 +62,7 @@ def prepare_fragment(project, profile, args, targets, launch, directory, staged)
             profile.targets.update((key, key) for key in native_bazel_targets(project, prepared, metadata, args.offline))
         selected = [profile.targets[key] for key in (targets or profile.targets) if key in profile.targets]
         if not selected:
-            return {}, None
+            return {}, None, None
         for key in selected:
             arguments.extend(("--target", key))
     log = directory / "logs" / f"{profile.name}.log"
@@ -69,10 +71,11 @@ def prepare_fragment(project, profile, args, targets, launch, directory, staged)
     fragments = read_projects(solution)
     if not project.manifest:
         profile.targets.update((key, key) for key in fragments)
-    return fragments, (solution.parent / "xmake-profile.cmd" if project.backend == "xmake" else None)
+    return (fragments, solution.parent / "xmake-profile.cmd" if project.backend == "xmake" else None,
+            launch_profile(project, prepared) if launch and launch.target in profile.runnable else None)
 
 
-def render_solution(project, profiles, targets, fragments, commands, launch, config, directory):
+def render_solution(project, profiles, targets, fragments, commands, launch, config, directory, *, preparations, dll_dirs):
     files, launchers, projects = {}, {}, {}
     for name, command in commands.items():
         launcher = directory / "profiles" / f"{name}.cmd"
@@ -96,6 +99,9 @@ def render_solution(project, profiles, targets, fragments, commands, launch, con
         projects[key] = (path, guid)
         files[path] = project_xml(guid, profiles, key, fragments, launchers)
     files[config.solution_file] = solution_text(config.solution_file, export_marker(config), profiles, projects)
+    if launch:
+        record = launch_receipt(project, config.solution_file, launch, profiles, preparations, dll_dirs)
+        files[directory / LAUNCH_RECEIPT] = json.dumps(record, indent=2) + "\n"
     publish(config, directory, files)
 
 
@@ -124,7 +130,7 @@ def export_solution(project, args):
     check_solution_export(config)
     check_toolchain(project, profiles, offline=args.offline)
     check_labels(profiles)
-    fragments, commands = {}, {}
+    fragments, commands, preparations = {}, {}, {}
     directory.parent.mkdir(parents=True, exist_ok=True)
     with (workspace_write_lock(directory.parent / "prepare", timeout=300),
           tempfile.TemporaryDirectory(prefix="ide-", dir=directory.parent) as staged):
@@ -132,7 +138,9 @@ def export_solution(project, args):
             if profile.unavailable:
                 continue
             try:
-                rows, command = prepare_fragment(project, profile, args, targets, launch, directory, Path(staged))
+                rows, command, preparation = prepare_fragment(project, profile, args, targets, launch, directory, Path(staged))
+                if preparation is not None:
+                    preparations[profile.name] = preparation
                 fragments[profile.name] = rows
                 if command:
                     commands[profile.name] = command
@@ -145,5 +153,6 @@ def export_solution(project, args):
                 raise SetupError(f"IDE profile {profile.name}: {error}") from error
         if not project.manifest:
             targets = selected_targets(profiles, args.targets)
-        render_solution(project, profiles, targets, fragments, commands, launch, config, directory)
+        render_solution(project, profiles, targets, fragments, commands, launch, config, directory,
+                        preparations=preparations, dll_dirs=args.dll_dir)
     return config.solution_file, profiles, launch

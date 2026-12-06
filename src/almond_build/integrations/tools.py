@@ -345,7 +345,39 @@ def prepare_tools(entries, cache_dir, overrides, *, offline):
     return selected
 
 
+def project_tools(project, entries, cache_dir, explicit=None, *, prepare=False, offline=False):
+    explicit = explicit or {}
+    configured = {}
+    if project:
+        configured = {name: path for name in entries
+                      if (path := project.tools.select(f"tools.{name}.path")) is not None}
+    if "bazelisk" in explicit and "bazel" not in explicit:
+        configured.pop("bazel", None)
+    overrides = configured | explicit
+    result = (prepare_tools(entries, cache_dir, overrides, offline=offline) if prepare else
+              discover_tools(entries, cache_dir, overrides))
+    for name in configured.keys() - explicit.keys():
+        if name in result:
+            field = f"tools.{name}.path"
+            source = f"{project.tools.sources[field]}: {field}"
+            row = result[name]
+            if row["source"] == "explicit":
+                row["source"] = source
+            row["diagnostics"] = [f"{source}: {message}" for message in row["diagnostics"]]
+    return result
+
+
 def find_tool(project, name, entries=None):
+    if project.tools.select(f"tools.{name}.path") is not None:
+        if not entries or name not in entries:
+            manifest = read_manifest(DEFAULT_MANIFEST)
+            entries = manifest["tools"] | manifest["quality_tools"] | manifest["optional_tools"]
+            if name in {"clang-format", "clang-tidy"}:
+                entries[name] = {"version": manifest["clang_version"]}
+        result = project_tools(project, {name: entries[name]}, project.root / "build/tools")[name]
+        if result["path"]:
+            return result["path"]
+        raise SetupError("\n".join(result["diagnostics"]))
     if entries and name in entries:
         result = resolve_tool(name, entries[name], project.root / "build/tools")
         if result["path"]:

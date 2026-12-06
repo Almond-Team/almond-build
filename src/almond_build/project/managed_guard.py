@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import runpy
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath
@@ -11,6 +12,9 @@ from pathlib import Path, PurePosixPath
 INVENTORY = ".almond/generated.json"
 MODEL = ".almond/model.json"
 SELECTION = "almond-managed.json"
+EXTENSION_LOCATIONS = "manifest_extension_locations"
+TOOL_SETTINGS = "manifest_tool_settings"
+LAUNCH_ENV = "manifest_launch_env"
 
 
 def managed_path(root, relative):
@@ -41,7 +45,7 @@ def inventory(root):
     if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("outputs"), dict):
         raise ValueError(f"Invalid generated inventory {INVENTORY}")
     outputs = data["outputs"]
-    if INVENTORY in outputs or "almond.toml" in outputs or MODEL not in outputs:
+    if {INVENTORY, "almond.toml", "almond.local.toml"} & outputs.keys() or MODEL not in outputs:
         raise ValueError(f"Invalid ownership in {INVENTORY}")
     for relative, expected in outputs.items():
         managed_path(root, relative)
@@ -57,19 +61,61 @@ def current_digest(root, relative):
     return digest(content(path)) if path.is_file() else None
 
 
-def manifest_state(source):
+def separate_launch_environment(document):
+    """Return the model used by builders and the environment selected only at launch."""
+    launches = document.get("launch")
+    if not isinstance(launches, dict):
+        return document, {}
+    environment = {name: row["env"] for name, row in launches.items() if isinstance(row, dict) and "env" in row}
+    portable = {name: {key: value for key, value in row.items() if key != "env"} if name in environment else row
+                for name, row in launches.items()}
+    return {**document, "launch": portable}, environment
+
+
+def manifest_state(source, *, extensions=True, settings=True):
     document = tomllib.loads(source)
     profiles = document.get("profiles", {})
     if not isinstance(profiles, dict) or any(not isinstance(row, dict) for row in profiles.values()):
         raise ValueError("Invalid managed profiles")
     labels = {key: row.pop("ide_name") for key, row in profiles.items() if "ide_name" in row}
-    return {"manifest": digest(source), "manifest_ide_names": labels,
-            "build_manifest": digest(json.dumps(document, ensure_ascii=False))}
+    state = {"manifest": digest(source), "manifest_ide_names": labels}
+    if settings:
+        if __package__:
+            from .tool_settings import split_settings
+        else:
+            split_settings = runpy.run_path(str(Path(__file__).with_name("tool_settings.py")))["split_settings"]
+        document, selected = split_settings(document)
+        state[TOOL_SETTINGS] = digest(json.dumps({key: value for key, (_, value) in selected.items()},
+                                                 ensure_ascii=False, sort_keys=True))
+    if extensions:
+        if __package__:
+            from .managed_model import extension_declarations
+        else:
+            # Conan uses run_path and does not add the project's .almond to sys.path.
+            extension_declarations = runpy.run_path(str(Path(__file__).with_name("managed_model.py")))[
+                "extension_declarations"
+            ]
+        declarations = extension_declarations(document)
+        document.pop("extensions", None)
+        for backend in ("xmake", "bazel", "conan"):
+            if backend in document:
+                document[backend].pop("extensions", None)
+                if not document[backend]:
+                    del document[backend]
+        if declarations:
+            document["extensions"] = {name: row for name, (_, row) in declarations.items()}
+        state[EXTENSION_LOCATIONS] = {name: field for name, (field, _) in declarations.items()}
+    if document.get("schema") == 2:
+        document, environment = separate_launch_environment(document)
+        state[LAUNCH_ENV] = digest(json.dumps(environment, ensure_ascii=False, sort_keys=True))
+    state["build_manifest"] = digest(json.dumps(document, ensure_ascii=False, sort_keys=extensions))
+    return state
 
 
 def manifest_matches(current, recorded):
     return (current["manifest"] == recorded.get("manifest")
-            or (current["manifest_ide_names"] != recorded.get("manifest_ide_names")
+            or (any(current.get(field) != recorded.get(field)
+                    for field in ("manifest_ide_names", EXTENSION_LOCATIONS, TOOL_SETTINGS, LAUNCH_ENV))
                 and current["build_manifest"] == recorded.get("build_manifest")))
 
 
@@ -81,7 +127,10 @@ def _current_manifest_matches(root, recorded):
     if digest(source) == recorded.get("manifest"):
         return True
     try:
-        return "build_manifest" in recorded and manifest_matches(manifest_state(source), recorded)
+        return "build_manifest" in recorded and manifest_matches(
+            manifest_state(source, extensions=EXTENSION_LOCATIONS in recorded, settings=TOOL_SETTINGS in recorded),
+            recorded,
+        )
     except (TypeError, ValueError):
         return False
 
@@ -97,7 +146,10 @@ def verify_generated(root):
         stale.insert(0, "almond.toml")
     if stale:
         raise ValueError(f"Stale generated project: {', '.join(stale)}. Run almond project generate.")
-    return digest(content(managed_path(root, INVENTORY)))
+    if EXTENSION_LOCATIONS not in recorded:
+        return digest(content(managed_path(root, INVENTORY)))
+    build = {key: recorded[key] for key in ("schema", "generator", "build_manifest", "outputs")}
+    return digest(json.dumps(build, sort_keys=True))
 
 
 def verify_prepared(root, selection, expected=None):

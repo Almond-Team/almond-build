@@ -11,7 +11,7 @@ from almond_build.integrations.conan_graph import run_logged
 from almond_build.project.project_builder import bazel_run, dependency_metadata, install_dependencies, native_target, xmake_run
 from almond_build.project.project_config import BACKENDS, Project
 from almond_build.integrations.spirv import add_shader_arguments, compile_spirv, shader_tools
-from almond_build.integrations.tools import DEFAULT_MANIFEST, read_manifest, resolve_tool
+from almond_build.integrations.tools import DEFAULT_MANIFEST, project_tools, read_manifest
 from almond_build.integrations.windows import SetupError
 
 
@@ -104,7 +104,7 @@ def project_shaders(project, args):
     output = project.root / "build/shaders"
     for source in sources:
         destination = output / source.relative_to(root).with_suffix(source.suffix + ".spv")
-        tools = shader_tools(args, source)
+        tools = shader_tools(args, source, project=project)
         compile_spirv(source, destination, tools, entry=args.entry, stage=args.stage)
     emit({"directory": output, "sources": sources})
     return 0
@@ -121,7 +121,7 @@ def compile_trace(project, prepared, args):
     clang = configuration["compiler"] == "clang-cl"
     if project.backend == "xmake":
         extra = ("--cxxflags=/clang:-ftime-trace",) if clang else ()
-        xmake_run(project, metadata, "f", extra)
+        xmake_run(project, metadata, "f", extra, cache_enabled=False)
         build_dir = Path(json.loads((metadata / "almond-toolchain.json").read_text(encoding="utf-8"))["builddir"])
     else:
         build_dir = None
@@ -169,7 +169,7 @@ def compile_trace(project, prepared, args):
 def cache_status(project):
     manifest = read_manifest(DEFAULT_MANIFEST)["optional_tools"]
     cache = project.root / "build/tools"
-    found = {name: resolve_tool(name, manifest[name], cache) for name in ("sccache", "ccache")}
+    found = project_tools(project, {name: manifest[name] for name in ("sccache", "ccache")}, cache)
     for name, tool in found.items():
         if tool["path"]:
             stats = run_logged([tool["path"], "--show-stats"], log=None, cwd=project.root)

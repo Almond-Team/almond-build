@@ -7,6 +7,7 @@ from almond_build.integrations.bazel_ide import compile_source
 from almond_build.integrations.conan_graph import run_logged, write_json
 from almond_build.project.managed_guard import SELECTION
 from almond_build.project.project_builder import bazel_invocation, bazel_run, native_target, xmake_run
+from almond_build.project.tool_settings import bazel_flags
 from almond_build.integrations.windows import SetupError
 
 
@@ -85,5 +86,6 @@ def compilation_database(project, prepared, metadata, target=None, *, offline=Fa
         env["ALMOND_MANAGED_SELECTION"] = str(metadata / SELECTION)
     else:
         env["ALMOND_BAZEL_PACKAGES"] = str(metadata / "almond-bazel-packages.json")
-    database, _ = bazel_compile_database(command, [*flags, "--lockfile_mode=error"], project.root, target, directory, env)
+    flags = [*flags, *bazel_flags(project.tools, "aquery"), "--lockfile_mode=error"]
+    database, _ = bazel_compile_database(command, flags, project.root, target, directory, env)
     return database

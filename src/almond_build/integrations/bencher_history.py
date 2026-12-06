@@ -8,13 +8,17 @@ import uuid
 from pathlib import Path
 
 from almond_build.integrations.conan_graph import run_logged, write_json
-from almond_build.integrations.tools import DEFAULT_CACHE, DEFAULT_MANIFEST, prepare_tools, read_manifest
+from almond_build.integrations.tools import DEFAULT_CACHE, DEFAULT_MANIFEST, project_tools, read_manifest
 from almond_build.integrations.windows import SetupError
+from almond_build.project.project_config import Project, workspace_root
 
 
 def executable(args, *, prepare=False):
     entries = {"bencher": read_manifest(DEFAULT_MANIFEST)["optional_tools"]["bencher"]}
-    selected = prepare_tools(entries, DEFAULT_CACHE, {}, offline=not prepare or args.offline)["bencher"]
+    root = workspace_root(required=False)
+    project = Project.load(root) if root is not None else None
+    selected = project_tools(project, entries, DEFAULT_CACHE, prepare=True,
+                             offline=not prepare or args.offline)["bencher"]
     if not selected["path"]:
         raise SetupError(" ".join(selected["diagnostics"]))
     return Path(selected["path"])

@@ -74,6 +74,7 @@ def vendor_command(args):
         emit({"exported": sync_vendor(project, name=args.name)})
         return 0
 
+    remote = remote_arguments(args.offline, args.remote, project=project)
     declarations, manifest_edit = managed_declarations(project)
     updating = args.operation == "update"
     if updating and args.name not in records:
@@ -113,7 +114,7 @@ def vendor_command(args):
         imports = {}
         inputs = (target.as_posix(),)
     records[name] = {"path": target.as_posix(), "reference": reference}
-    plan = create_candidate(project, remote_arguments(args.offline, args.remote), declarations=declarations,
+    plan = create_candidate(project, remote, declarations=declarations,
                             manifest_edit=manifest_edit,
                             local_files={"almond-vendor.json": json.dumps(records, indent=2) + "\n"},
                             clean=updating, imports=imports, expected_inputs=inputs)

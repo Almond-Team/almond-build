@@ -1,4 +1,5 @@
 /build/
+@LOCAL_CONFIG_RULE@
 /.xmake/
 /.vs/
 /compile_commands.json

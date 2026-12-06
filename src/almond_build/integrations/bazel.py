@@ -9,8 +9,10 @@ from pathlib import Path
 
 from almond_build.integrations.bazel_config import bazel_settings, check_conan_configuration
 from almond_build.project.managed_guard import SELECTION, verify_prepared
+from almond_build.project.project_config import Project
+from almond_build.project.tool_settings import bazel_flags
 from almond_build.integrations.tools import (
-    add_tool_arguments, bazel_command, prepare_tools, read_manifest, tool_overrides,
+    add_tool_arguments, bazel_command, project_tools, read_manifest, tool_overrides,
 )
 from almond_build.integrations.windows import SetupError
 
@@ -28,9 +30,12 @@ def main():
     args = parser.parse_args()
     try:
         arguments = args.arguments[1:] if args.arguments[:1] == ["--"] else args.arguments
+        project = Project.load(args.workspace) if (args.workspace / "almond.toml").is_file() else None
         if args.require_lock:
             arguments = ["--lockfile_mode=error" if value == "--lockfile_mode=off" else value
                          for value in arguments]
+        if project is not None and arguments:
+            arguments[1:1] = bazel_flags(project.tools, arguments[0])
         environment = {}
         if args.conan_dir and not args.configuration:
             raise SetupError("--conan-dir requires the requested --configuration.")
@@ -58,8 +63,8 @@ def main():
         }
         if "bazel" not in entries:
             raise SetupError(f"No Bazel version pinned in {args.manifest}.")
-        selected = prepare_tools(
-            entries, args.cache_dir, tool_overrides(args.tool, entries), offline=args.offline,
+        selected = project_tools(
+            project, entries, args.cache_dir, tool_overrides(args.tool, entries), prepare=True, offline=args.offline,
         )
         command = bazel_command(selected, args.cache_dir, entries["bazel"])
         if command is None:

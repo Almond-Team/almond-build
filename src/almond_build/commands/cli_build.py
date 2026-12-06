@@ -53,7 +53,10 @@ def register(commands):
                 help="Project target identifier or a native backend target",
             )
         if action == "run":
-            parser.add_argument("--launch", help="Named launch from almond.toml")
+            parser.add_argument("--launch", help="Named launch with arguments, working directory and environment")
+            parser.add_argument("--dll-dir", type=Path, action="append", default=[],
+                help="Prepend a DLL directory to PATH for a named launch. May be repeated",
+            )
             parser.add_argument("arguments", nargs=argparse.REMAINDER,
                 help="Arguments to pass to the executable after --",
             )
@@ -66,9 +69,16 @@ def build_command(args):
     project = Project.load(args.workspace, args.backend)
     name, _ = project.profile(args.profile)
     launch = resolve_launch(project, name, args.launch, manual=bool(args.target or without_separator(args.arguments)))
+    if getattr(args, "dll_dir", ()) and not launch:
+        raise SetupError("build run --dll-dir requires --launch.")
+    return execute_build(project, project.prepare(name), args, launch)
+
+
+def execute_build(project, prepared, args, launch=None):
     if launch:
-        args.target = launch.target
-    prepared = project.prepare(args.profile)
+        result = run_launch(project, prepared, launch, offline=args.offline, build_missing=args.build_missing,
+                            dll_dirs=args.dll_dir)
+        return print_build_result(result, diagnostics=True)
     if args.target or (project.manifest and args.action == "run"):
         args.target = native_target(project, prepared, args.target)
     if args.action in {"project", "configure", "run", "install", "targets"}:
@@ -76,17 +86,21 @@ def build_command(args):
     else:
         metadata = dependency_metadata(project, prepared)
     if project.backend == "xmake":
-        result = build_xmake(project, prepared, metadata, args, launch)
+        result = build_xmake(project, prepared, metadata, args)
     else:
-        result = build_bazel(project, prepared, metadata, args, launch)
+        result = build_bazel(project, prepared, metadata, args)
+    return print_build_result(result)
+
+
+def print_build_result(result, *, diagnostics=False):
     if result.stdout:
         print(result.stdout.strip())
-    if result.stderr and (launch or not result.stdout):
+    if result.stderr and (diagnostics or not result.stdout):
         print(result.stderr.strip())
     return result.returncode
 
 
-def build_xmake(project, prepared, metadata, args, launch=None):
+def build_xmake(project, prepared, metadata, args):
     selected = (args.target,) if args.target else ()
     if args.action == "targets":
         xmake_run(project, metadata, "f")
@@ -100,8 +114,6 @@ def build_xmake(project, prepared, metadata, args, launch=None):
         if args.action == "project":
             return built
     if args.action == "run":
-        if launch:
-            return run_launch(project, prepared, metadata, args.target, launch, offline=args.offline)
         program = without_separator(args.arguments)
         target = selected or ((project.name,) if program else ())
         return xmake_run(project, metadata, "run", (*target, *program))
@@ -111,15 +123,12 @@ def build_xmake(project, prepared, metadata, args, launch=None):
     return xmake_run(project, metadata, "clean", selected)
 
 
-def build_bazel(project, prepared, metadata, args, launch=None):
+def build_bazel(project, prepared, metadata, args):
     target = args.target or native_target(project, prepared) or f"//:{project.name}"
     if args.action == "clean" and args.target:
         raise SetupError("Bazel clean applies to the selected configuration.")
     if args.action == "install":
         return install_bazel(project, prepared, metadata, args, target)
-    if launch:
-        bazel_run(project, prepared, metadata, "build", (target,), offline=args.offline)
-        return run_launch(project, prepared, metadata, target, launch, offline=args.offline)
     operation, arguments = {
         "project": ("build", (args.target or "//...",)),
         "configure": ("build", ("--nobuild", args.target or "//...")),

@@ -18,6 +18,8 @@ MODEL = json.loads((ROOT / ".almond/model.json").read_text(encoding="utf-8"))
 GUARD = runpy.run_path(str(ROOT / ".almond/managed_guard.py"))
 RESOLVE = runpy.run_path(str(ROOT / ".almond/managed_model.py"))["resolve_model"]
 PACKAGING = runpy.run_path(str(ROOT / ".almond/managed_packaging.py"))
+TOOL_SETTINGS = runpy.run_path(str(ROOT / ".almond/tool_settings.py"))
+LOCAL_CONFIG = (ROOT / "almond.local.toml").resolve()
 LINK_FLAGS = @LINK_FLAGS@
 SELECTION = "almond-managed.json"
 PACKAGE_TYPES = {"header-only": "header-library", "static": "static-library",
@@ -171,7 +173,10 @@ class AlmondProject(ConanFile):
             copy(self, path, src=self.recipe_folder, dst=self.export_sources_folder)
         for pattern in dict.fromkeys(source_patterns()):
             for source in sorted(ROOT.glob(pattern)):
-                if not source.resolve().is_relative_to(ROOT):
+                resolved = source.resolve()
+                if resolved == LOCAL_CONFIG:
+                    continue
+                if not resolved.is_relative_to(ROOT):
                     raise ConanException(f"Exported source escapes the workspace: {source}")
                 if source.is_file():
                     copy(self, source.relative_to(ROOT).as_posix(), src=self.recipe_folder,
@@ -198,6 +203,10 @@ class AlmondProject(ConanFile):
         PACKAGING["add_runtime_imports"](self, interfaces)
         save(self, "almond-deps.json", json.dumps(interfaces, indent=2) + "\n")
         toolchain = json.loads((directory / "almond-toolchain.json").read_text(encoding="utf-8"))
+        if selected["configuration"]["backend"] == "xmake" and not self.package_folder:
+            if builddir := self.conf.get("user.almond:xmake_workdir", default=None, check_type=str):
+                toolchain["builddir"] = Path(builddir).as_posix()
+                save(self, "almond-toolchain.json", json.dumps(toolchain, indent=2) + "\n")
         selected["generated"] = verify(ROOT)
         selected["lock"] = GUARD["current_digest"](Path(self.source_folder).resolve(), "conan.lock")
         selected["python"] = sys.executable
@@ -238,12 +247,21 @@ class AlmondProject(ConanFile):
         except (OSError, ValueError) as error:
             raise ConanException(str(error)) from error
 
+    def native_flags(self, backend, stages, settings):
+        flags = self.conf.get(f"user.almond:{backend}_flags", default=None, check_type=dict)
+        if flags is not None:
+            return flags
+        return {stage: TOOL_SETTINGS[f"{backend}_flags"](settings, stage) for stage in stages}
+
     def build(self):
         packaging = bool(self.package_folder)
         selection = self.selected(packaging=packaging)
         prepared = self.prepared(selection)
+        document = TOOL_SETTINGS["read_document"](ROOT / "almond.toml")
+        settings = TOOL_SETTINGS["ToolSettings"].from_document(ROOT, document)
         if selection["configuration"]["backend"] == "xmake":
-            xmake = self.python_requires["almond-build"].module.Xmake(self)
+            flags = self.native_flags("xmake", ("f", "build"), settings)
+            xmake = PACKAGING["configured_xmake"](self, flags)
             xmake.configure()
             if packaging:
                 for target in PACKAGING["component_rows"](selection):
@@ -251,9 +269,14 @@ class AlmondProject(ConanFile):
             else:
                 xmake.build()
         else:
+            cache = settings.select("bazel.package_cache_root", explicit=self.conf.get(
+                "user.almond:bazel_package_cache_root", default=None, check_type=str,
+            ))
             artifacts = PACKAGING["bazel_run"](
                 self, Path(self.source_folder).resolve(), prepared, prepared["toolchain"],
-                LINK_FLAGS[str(self.settings.build_type)], packaging=packaging,
+                LINK_FLAGS[str(self.settings.build_type)],
+                self.native_flags("bazel", ("build", "info", "cquery"), settings),
+                packaging=packaging, cache_root=cache if packaging else None,
             )
             save(self, str(Path(self.generators_folder) / "almond-artifacts.json"), json.dumps(artifacts) + "\n")
 

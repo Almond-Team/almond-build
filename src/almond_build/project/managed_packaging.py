@@ -79,14 +79,15 @@ def verify_package(source, package, selection):
         raise ConanException(f"Missing artifacts in the {selection['configuration']['backend']} package: {', '.join(missing)}")
 
 
-def bazel_run(recipe, source, selection, toolchain, link_flags, *, packaging):
+def bazel_run(recipe, source, selection, toolchain, link_flags, execution_flags, *, packaging, cache_root=None):
     executable = (recipe.conf.get("user.almond:bazel") or os.environ.get("ALMOND_BAZEL_PATH") or
                   shutil.which("bazel") or shutil.which("bazelisk"))
     if not executable:
         raise ConanException("Bazel is missing. Run almond env setup or set user.almond:bazel for native packaging.")
     native = runpy.run_path(str(source / ".almond/bazel_native.py"))
     offline = recipe.conf.get("user.almond:bazel_offline", default=False, check_type=bool)
-    base = Path(os.environ.get("ALMOND_BAZEL_PACKAGE_CACHE", str(Path(tempfile.gettempdir()) / "almond-conan-bazel")))
+    fallback = os.environ.get("ALMOND_BAZEL_PACKAGE_CACHE", str(Path(tempfile.gettempdir()) / "almond-conan-bazel"))
+    base = Path(cache_root or fallback)
     key = hashlib.sha256((os.path.normcase(str(source)) + json.dumps(selection["configuration"],
                          sort_keys=True)).encode()).hexdigest()[:16]
     output = base / "workspaces" / key
@@ -108,6 +109,13 @@ def bazel_run(recipe, source, selection, toolchain, link_flags, *, packaging):
             raise ConanException(f"Bazel exited with {result.returncode}: {result.stderr or result.stdout}")
         return result.stdout.strip(), result.stderr
 
+    def configured_flags(action):
+        explicit = execution_flags.get(action, ())
+        if not any(value.startswith("--repository_cache=") for value in explicit):
+            if cache := os.environ.get("ALMOND_BAZEL_REPOSITORY_CACHE"):
+                return [f"--repository_cache={Path(cache).resolve()}", *explicit]
+        return explicit
+
     actual, _ = run(["--version"])
     if actual != f"bazel {expected}":
         raise ConanException(f"Expected Bazel {expected}, found {actual}.")
@@ -124,8 +132,6 @@ def bazel_run(recipe, source, selection, toolchain, link_flags, *, packaging):
             configuration.get("cxxflags", ()),
         ),
     ]
-    if cache := os.environ.get("ALMOND_BAZEL_REPOSITORY_CACHE"):
-        options.append(f"--repository_cache={Path(cache).resolve()}")
     if offline:
         options.append("--repository_disable_download")
     startup = [f"--output_user_root={base.resolve()}", f"--output_base={output.resolve()}"]
@@ -137,14 +143,17 @@ def bazel_run(recipe, source, selection, toolchain, link_flags, *, packaging):
     if not labels:
         return {}
     recipe.output.info(f"Bazel host configuration {toolchain['key']}")
-    _, log = run([*startup, "build", *options, *labels])
+    build_flags = configured_flags("build")
+    if build_flags:
+        recipe.output.info("Bazel build options " + json.dumps(build_flags))
+    _, log = run([*startup, "build", *options, *build_flags, *labels])
     recipe.output.info(log)
     if not packaging:
         return {}
-    execution_root, _ = run([*startup, "info", *options, "execution_root"])
+    execution_root, _ = run([*startup, "info", *options, *configured_flags("info"), "execution_root"])
     artifacts = {}
     for label, (suffix, destination) in targets.items():
-        files, _ = run([*startup, "cquery", *options, "--output=files", label])
+        files, _ = run([*startup, "cquery", *options, *configured_flags("cquery"), "--output=files", label])
         paths = [Path(execution_root) / line for line in files.splitlines() if Path(line).suffix.lower() == suffix]
         if len(paths) != 1 or not paths[0].is_file():
             raise ConanException(f"Expected one built {suffix} for {label}. Found {files!r}.")
@@ -167,3 +176,15 @@ def install_bazel(source, package, selection, artifacts):
         target = package / destination
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, target)
+
+
+def configured_xmake(recipe, flags):
+    xmake = recipe.python_requires["almond-build"].module.Xmake
+    if not any(flags.values()):
+        return xmake(recipe)
+
+    class ConfiguredXmake(xmake):
+        def _run(self, task, *arguments):
+            super()._run(task, *flags.get(task, ()), *arguments)
+
+    return ConfiguredXmake(recipe)

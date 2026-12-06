@@ -54,9 +54,29 @@ def sync_vendor(project, name=None):
     return exported
 
 
-def remote_arguments(offline, remote=None):
+def selected_remote(project, offline, remote=None):
+    if offline or remote:
+        return remote
+    field = "conan.default_remote"
+    configured = project.tools.select(field)
+    if configured is None:
+        return None
+    registered = json.loads(project_conan(project).run("remote", "list", "--format=json").stdout)
+    source = project.tools.sources[field]
+    match = next((entry for entry in registered if entry["name"] == configured), None)
+    if match is None:
+        raise SetupError(f"{source}: {field}: Conan remote {configured!r} is not registered in the project "
+                         "Conan home. Run almond deps remote list.")
+    if not match["enabled"]:
+        raise SetupError(f"{source}: {field}: Conan remote {configured!r} is disabled in the project Conan home.")
+    return configured
+
+
+def remote_arguments(offline, remote=None, *, project=None):
     if offline:
         return ["--no-remote"]
+    if project is not None:
+        remote = selected_remote(project, offline, remote)
     return ["--remote", remote] if remote else []
 
 

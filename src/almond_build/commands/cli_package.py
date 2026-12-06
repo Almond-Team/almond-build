@@ -13,6 +13,7 @@ from almond_build.integrations.conan_graph import (
 from almond_build.project.project_builder import bazel_invocation, managed_xmake_executable
 from almond_build.project.project_config import BACKENDS, Project
 from almond_build.project.project_dependencies import export_integration, option_arguments, project_conan, remote_arguments, sync_vendor
+from almond_build.project.tool_settings import bazel_flags, xmake_flags
 from almond_build.release import bzlmod_records, cyclonedx, inventory, verify_release_files, verify_replayed_packages
 from almond_build.integrations.tools import artifact_sha256
 from almond_build.integrations.windows import SetupError
@@ -125,9 +126,17 @@ def package_create(project, conan, prepared, selected, directory, args):
         if project.backend == "xmake":
             executable = managed_xmake_executable(project, offline=args.offline)
             selected = [*selected, "-c:h", f"user.almond:xmake={executable}"]
+            flags = {stage: xmake_flags(project.tools, stage) for stage in ("f", "build")}
+            if any(flags.values()):
+                selected.extend(("-c:h", f"user.almond:xmake_flags={json.dumps(flags)}"))
         else:
             command, _, environment = bazel_invocation(project, prepared, offline=args.offline, prepare=True)
             conan.env.update(environment, CONAN_HOME=str(conan.home), ALMOND_BAZEL_PATH=str(command[0]), PYTHONUTF8="1")
+            flags = {stage: bazel_flags(project.tools, stage) for stage in ("build", "info", "cquery")}
+            if any(flags.values()):
+                selected.extend(("-c:h", f"user.almond:bazel_flags={json.dumps(flags)}"))
+            if (root := project.tools.select("bazel.package_cache_root")) is not None:
+                selected.extend(("-c:h", f"user.almond:bazel_package_cache_root={root}"))
             if args.offline:
                 selected = [*selected, "-c:h", "user.almond:bazel_offline=True"]
     result = conan.run("create", project.root, *selected, *option_arguments(project.root),
