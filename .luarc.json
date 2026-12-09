@@ -1,0 +1,6 @@
+{
+  "runtime.version": "Lua 5.4",
+  "completion.callSnippet": "Disable",
+  "hint.enable": true,
+  "workspace.library": ["resources/luals"]
+}

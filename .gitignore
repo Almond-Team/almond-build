@@ -1,5 +1,6 @@
 # Local C++ build trees and compiler/linker output
 /build/
+/target/
 /out/
 /test_package/build/
 .vscode/

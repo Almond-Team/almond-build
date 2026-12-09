@@ -18,6 +18,9 @@ inputs:
   build-tools:
     default: 'false'
     description: Prepare Xmake and Bazel in addition to the profile tools
+  generate-profiles:
+    default: 'true'
+    description: Run the legacy profile generator for Python and native qualification jobs
 outputs:
   profile-dir:
     description: Directory containing the host and build profiles and selection
@@ -40,9 +43,16 @@ runs:
 
     - name: Prepare Conan and LLVM
       shell: pwsh
+      env:
+        CELL_COMPILER: ${{ inputs.compiler }}
+        LEGACY_PROFILES: ${{ inputs.generate-profiles }}
       run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
         $manifest = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
-        $requirementsJson = @'
+        $conanRequirement = "conan==$($manifest.tools.conan.version)"
+        if ($env:LEGACY_PROFILES -eq 'true') {
+          $requirementsJson = @'
         import json
         import tomllib
         from pathlib import Path
@@ -50,13 +60,12 @@ runs:
         with Path("pyproject.toml").open("rb") as stream:
             print(json.dumps(tomllib.load(stream)["project"]["dependencies"]))
         '@ | python -
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $conanRequirement = "conan==$($manifest.tools.conan.version)"
-        if ($conanRequirement -cnotin ($requirementsJson | ConvertFrom-Json)) {
-          throw "resources/config/windows-tools.json selects $conanRequirement. The same pin is required in pyproject.toml."
+          if ($conanRequirement -cnotin ($requirementsJson | ConvertFrom-Json)) {
+            throw "resources/config/windows-tools.json selects $conanRequirement. The same pin is required in pyproject.toml."
+          }
         }
         python -m pip install $conanRequirement
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        if ($env:LEGACY_PROFILES -ne 'true' -and $env:CELL_COMPILER -eq 'msvc') { exit 0 }
 
         $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
         if ($clang) {
@@ -85,6 +94,7 @@ runs:
 
     - name: Generate profiles
       id: profile
+      if: inputs.generate-profiles == 'true'
       shell: pwsh
       env:
         CELL_COMPILER: ${{ inputs.compiler }}

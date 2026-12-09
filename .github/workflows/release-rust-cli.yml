@@ -1,0 +1,366 @@
+name: Qualify and publish Almond Rust CLI
+
+on:
+  push:
+    branches: ['codex/qualify-rc/**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v1.0.0-rc.N or v1.0.0 tag. Leave empty to qualify this commit.
+        type: string
+      publish:
+        description: Publish after all required evidence has been verified.
+        type: boolean
+        default: false
+      candidate_run:
+        description: Successful qualification run containing the archive to publish.
+        type: string
+      candidate_attempt:
+        description: Attempt number of the qualification run.
+        type: string
+        default: '1'
+      evidence_run:
+        description: Workflow run containing the almond-release-manual-evidence artifact.
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-rust-cli-${{ inputs.tag || github.sha }}
+
+jobs:
+  bundle:
+    if: github.event_name == 'push' || !inputs.publish
+    name: Build exact Windows x64 archive
+    runs-on: windows-2025
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.bundle.outputs.commit }}
+      sha256: ${{ steps.bundle.outputs.sha256 }}
+      version: ${{ steps.bundle.outputs.version }}
+      archive-id: ${{ steps.archive.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - name: Test MSRV and stable, then build and check the Cargo package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.89.0-x86_64-pc-windows-msvc --profile minimal
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
+          cargo +1.89.0-x86_64-pc-windows-msvc test --locked
+          cargo +stable-x86_64-pc-windows-msvc fmt --all -- --check
+          cargo +stable-x86_64-pc-windows-msvc clippy --locked --all-targets -- -D warnings
+          cargo +stable-x86_64-pc-windows-msvc test --locked
+          cargo +stable-x86_64-pc-windows-msvc build --release --locked --target x86_64-pc-windows-msvc
+          cargo +stable-x86_64-pc-windows-msvc package --locked
+      - name: Collect binary, licenses, and identity
+        id: bundle
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $commit = (git rev-parse HEAD).Trim()
+          $cargo = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json
+          $package = $cargo.packages | Where-Object name -eq 'almond-build-cli'
+          $version = $package.version
+          $binary = (Resolve-Path target/x86_64-pc-windows-msvc/release/almond.exe).Path
+          if ((& $binary --version) -cne "almond $version") { throw 'Binary version differs from Cargo.' }
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+              $candidate = $env:GITHUB_REF_NAME.Split('/')[-1]
+              if ($candidate -cnotmatch '^1\.0\.0-rc\.[1-9][0-9]*$' -or $candidate -cne $version) {
+                  throw 'The qualification branch must end in the exact Cargo prerelease version.'
+              }
+              & $binary release requirements "v$version"
+          }
+          if ($env:RELEASE_TAG) {
+              if ($env:RELEASE_TAG -cne "v$version") { throw 'Release tag differs from Cargo.' }
+              & $binary release requirements $env:RELEASE_TAG
+          }
+          $stage = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/almond-bundle"
+          $out = New-Item -ItemType Directory -Force build/rc/out
+          Copy-Item -LiteralPath $binary, LICENSE, NOTICE, Cargo.lock -Destination $stage
+          Copy-Item -LiteralPath LICENSES -Destination $stage -Recurse
+          Copy-Item -LiteralPath resources/config/windows-tools.json -Destination $stage
+          Copy-Item -LiteralPath docs/development/rust-cli-migration.md -Destination $stage
+          $bazel = New-Item -ItemType Directory -Force (Join-Path $stage 'toolchain/bazel')
+          Get-ChildItem examples/qualification/builtin-bazel -Filter 'rules_cc-*.patch' -File |
+              Copy-Item -Destination $bazel
+          $dependencies = foreach ($dependency in $cargo.packages | Where-Object id -ne $package.id) {
+              $files = @(Get-ChildItem -LiteralPath (Split-Path $dependency.manifest_path) -File | Where-Object Name -Match '^(LICEN[CS]E|COPYRIGHT|NOTICE|COPYING)')
+              if ($files.Count) {
+                  $licenses = New-Item -ItemType Directory -Force (Join-Path $stage "LICENSES/crates/$($dependency.name)-$($dependency.version)")
+                  Copy-Item -LiteralPath $files.FullName -Destination $licenses
+              }
+              @{name=$dependency.name; version=$dependency.version; license=$dependency.license; repository=$dependency.repository; files=@($files.Name)}
+          }
+          $dependencies | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $stage 'third-party.json') -Encoding utf8
+          $description = & $binary release describe --artifact $binary --commit $commit | ConvertFrom-Json
+          $description.artifact = 'almond.exe'
+          $description | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $stage 'provenance.json') -Encoding utf8
+          $archive = Join-Path $out 'almond-windows-x64.zip'
+          Compress-Archive -Path "$stage/*" -DestinationPath $archive
+          $sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$sha256  almond-windows-x64.zip" | Set-Content (Join-Path $out 'SHA256SUMS') -Encoding ascii
+          "commit=$commit", "sha256=$sha256", "version=$version" >> $env:GITHUB_OUTPUT
+
+          $extracted = Join-Path $env:RUNNER_TEMP 'almond-release-smoke'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extracted
+          $packed = Join-Path $extracted 'almond.exe'
+          $previous = $env:PATH
+          try {
+              $env:PATH = Join-Path $env:SystemRoot 'System32'
+              if ((& $packed --version) -cne "almond $version") { throw 'The downloaded executable failed to start.' }
+              & $packed --workspace $extracted project init smoke --scaffold-only
+              & $packed --workspace (Join-Path $extracted 'smoke') project info
+              & $packed --workspace (Join-Path $extracted 'smoke') tools luals
+          } finally {
+              $env:PATH = $previous
+          }
+          $crate = (Resolve-Path "target/package/almond-build-cli-$version.crate").Path
+          $cargoSource = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/almond-cargo-source"
+          tar.exe -xf $crate -C $cargoSource
+          $packageSource = Join-Path $cargoSource "almond-build-cli-$version"
+          $packageIdentity = Get-Content -LiteralPath (Join-Path $packageSource '.cargo_vcs_info.json') -Raw | ConvertFrom-Json
+          if ($packageIdentity.git.sha1 -cne $commit -or $packageIdentity.git.dirty) { throw 'Cargo package does not match the candidate commit.' }
+          $install = Join-Path $env:RUNNER_TEMP 'almond-cargo-install'
+          cargo +stable-x86_64-pc-windows-msvc install --locked --path $packageSource --root $install
+          if ((& (Join-Path $install 'bin/almond.exe') --version) -cne "almond $version") { throw 'Cargo-installed CLI has a different version.' }
+          $receipt = Join-Path $out 'bundle-contract.json'
+          @{
+            run = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
+            windows = [Environment]::OSVersion.Version.ToString()
+            rust_msrv = (& rustc +1.89.0-x86_64-pc-windows-msvc --version)
+            rust_stable = (& rustc +stable-x86_64-pc-windows-msvc --version)
+            binary_sha256 = $description.sha256
+            cargo_archive_sha256 = (Get-FileHash -LiteralPath $crate -Algorithm SHA256).Hash
+            checks = @('rust-msrv','rust-stable','archive-start','cargo-install')
+          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $receipt -Encoding utf8
+          $receiptSha = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash
+          $checks = foreach ($id in @('rust-msrv','rust-stable','archive-start','cargo-install')) {
+              @{id=$id; status='pass'; environment='GitHub Actions windows-2025 x64'; method=$id; receipt='bundle-contract.json'; receipt_sha256=$receiptSha}
+          }
+          @{schema_version=1; commit=$commit; archive_sha256=$sha256; checks=@($checks)} |
+              ConvertTo-Json -Depth 6 | Set-Content build/rc/out/bundle-evidence.json -Encoding utf8
+      - name: Exercise the release gate without publishing
+        if: startsWith(steps.bundle.outputs.version, '1.0.0')
+        env:
+          SOURCE_SHA: ${{ steps.bundle.outputs.commit }}
+          ARCHIVE_SHA: ${{ steps.bundle.outputs.sha256 }}
+          ALMOND_VERSION: ${{ steps.bundle.outputs.version }}
+        run: ./.github/scripts/check-rust-release-gate.ps1
+      - uses: actions/upload-artifact@v7
+        id: archive
+        with:
+          name: almond-rust-archive-${{ github.run_attempt }}
+          path: build/rc/out/
+          if-no-files-found: error
+
+  qualify:
+    name: Archive / ${{ matrix.cell }}
+    needs: bundle
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cell: managed-xmake-msvc, compiler: msvc, harness: managed }
+          - { cell: managed-xmake-clang-cl, compiler: clang-cl, harness: managed }
+          - { cell: native-xmake-msvc, compiler: msvc, harness: native }
+          - { cell: native-xmake-clang-cl, compiler: clang-cl, harness: native }
+          - { cell: native-bazel-msvc, compiler: msvc, harness: bazel }
+          - { cell: native-bazel-clang-cl, compiler: clang-cl, harness: bazel }
+          - { cell: managed-bazel-msvc, compiler: msvc, harness: migration }
+          - { cell: migration, compiler: msvc, harness: migration }
+          - { cell: package-conan, compiler: clang-cl, harness: package }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bundle.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.bundle.outputs.archive-id }}
+          path: build/rc/in
+      - uses: ./.github/actions/windows-qualification
+        with:
+          compiler: ${{ matrix.compiler }}
+          cppstd: '20'
+          mode: debug
+          generate-profiles: 'false'
+      - name: Test the downloaded binary
+        env:
+          ARCHIVE_SHA: ${{ needs.bundle.outputs.sha256 }}
+          SOURCE_SHA: ${{ needs.bundle.outputs.commit }}
+          COMPILER: ${{ matrix.compiler }}
+          CELL: ${{ matrix.cell }}
+          HARNESS: ${{ matrix.harness }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = 'build/rc/in/almond-windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA) { throw 'Archive checksum changed.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath build/rc/bin
+          $binary = (Resolve-Path build/rc/bin/almond.exe).Path
+          $pins = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
+          $conan = (Get-Command conan.exe).Source
+          $toolRoot = (New-Item -ItemType Directory -Force build/rc/tools).FullName
+          $parameters = @('--almond', $binary, '--conan', $conan, '--work', 'build/rc/q')
+          $backend = if ($env:HARNESS -eq 'bazel') { 'bazel' } else { 'xmake' }
+          $tools = & $binary --workspace $toolRoot --conan-path $conan env setup --backend $backend | ConvertFrom-Json
+          $msbuild = Join-Path $tools.windows.visual_studio 'MSBuild/Current/Bin/amd64/MSBuild.exe'
+          if ($env:HARNESS -ne 'bazel') { $parameters += '--xmake', $tools.tools.xmake }
+          if ($env:HARNESS -ne 'package') { $parameters += '--msbuild', $msbuild }
+          if ($env:HARNESS -notin @('migration', 'package')) { $parameters += '--compiler', $env:COMPILER }
+          if ($env:HARNESS -eq 'managed') { $parameters += '--dependency-file' }
+          if ($backend -eq 'bazel') {
+              $parameters += '--bazel', $tools.tools.bazel
+          } elseif ($env:HARNESS -eq 'package' -or $env:CELL -eq 'managed-bazel-msvc') {
+              $bazel = & $binary --workspace $toolRoot --conan-path $conan env setup --backend bazel | ConvertFrom-Json
+              $parameters += '--bazel', $bazel.tools.bazel
+          }
+          if ($env:HARNESS -eq 'package' -and !(Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
+              $env:Path = (Join-Path $tools.windows.visual_studio 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja') + ';' + $env:Path
+          }
+          python -B "tests/qualification/verify_rust_$env:HARNESS.py" @parameters
+          $proof = Get-Item -LiteralPath build/rc/q/contract.json
+          if ($proof.Length -eq 0) { throw 'Missing qualification receipt.' }
+          $check = @{id=$env:CELL; status='pass'; environment="GitHub Actions windows-2025; $env:COMPILER; SDK $($pins.sdk_version)"; method="verify_rust_$env:HARNESS.py with the archive CLI"; receipt='contract.json'; receipt_sha256=(Get-FileHash -LiteralPath $proof.FullName -Algorithm SHA256).Hash}
+          @{schema_version=1; commit=$env:SOURCE_SHA; archive_sha256=$env:ARCHIVE_SHA; checks=@($check)} |
+              ConvertTo-Json -Depth 6 | Set-Content build/rc/q/evidence.json -Encoding utf8
+      - uses: actions/upload-artifact@v7
+        with:
+          name: almond-rust-evidence-${{ matrix.cell }}-${{ github.run_attempt }}
+          path: |
+            build/rc/q/contract.json
+            build/rc/q/evidence.json
+          if-no-files-found: error
+
+  clean-runtime:
+    name: Archive / clean Windows runtime
+    needs: bundle
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bundle.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.bundle.outputs.archive-id }}
+          path: build/rc/in
+      - name: Test before and after Visual C++ Redistributable installation
+        env:
+          ARCHIVE_SHA: ${{ needs.bundle.outputs.sha256 }}
+          SOURCE_SHA: ${{ needs.bundle.outputs.commit }}
+          ALMOND_VERSION: ${{ needs.bundle.outputs.version }}
+        run: |
+          ./.github/scripts/qualify-windows-runtime.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: almond-rust-evidence-clean-windows-runtime-${{ github.run_attempt }}
+          path: build/rc/runtime/evidence/
+          if-no-files-found: warn
+
+  gate:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    runs-on: windows-2025
+    timeout-minutes: 10
+    outputs:
+      prerelease: ${{ steps.gate.outputs.prerelease }}
+      commit: ${{ steps.gate.outputs.commit }}
+      sha256: ${{ steps.gate.outputs.sha256 }}
+    steps:
+      - name: Require existing runs with archive and external evidence
+        env:
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_ATTEMPT: ${{ inputs.candidate_attempt }}
+          EVIDENCE_RUN: ${{ inputs.evidence_run }}
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:TAG -notmatch '^v1\.0\.0(-rc\.[1-9][0-9]*)?$') { throw 'Set an existing Rust release tag.' }
+          foreach ($value in @($env:CANDIDATE_RUN, $env:CANDIDATE_ATTEMPT, $env:EVIDENCE_RUN)) {
+              if ($value -notmatch '^[1-9][0-9]*$') { throw 'Set the qualification run, attempt and manual evidence run IDs.' }
+          }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/attempts/$env:CANDIDATE_ATTEMPT" | ConvertFrom-Json
+          if ($run.conclusion -ne 'success' -or $run.path -notmatch '^\.github/workflows/release-rust-cli\.yml$') {
+              throw 'The selected run must be a successful Rust CLI qualification.'
+          }
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: almond-rust-archive-${{ inputs.candidate_attempt }}
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: build/rc/archive
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: almond-rust-evidence-*-${{ inputs.candidate_attempt }}
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: build/rc/automated
+      - uses: actions/download-artifact@v8
+        with:
+          name: almond-release-manual-evidence
+          run-id: ${{ inputs.evidence_run }}
+          github-token: ${{ github.token }}
+          path: build/rc/manual
+      - id: gate
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = 'build/rc/archive/almond-windows-x64.zip'
+          Expand-Archive -LiteralPath $archive -DestinationPath build/rc/gate
+          $files = @(Get-ChildItem -LiteralPath build/rc/automated, build/rc/manual -Recurse -Filter '*evidence.json' -File | ForEach-Object FullName)
+          $files += (Resolve-Path build/rc/archive/bundle-evidence.json).Path
+          $commit = (git rev-parse HEAD).Trim()
+          $gate = & build/rc/gate/almond.exe release verify --tag $env:TAG --commit $commit --artifact $archive --evidence @files | ConvertFrom-Json
+          "prerelease=$($gate.prerelease.ToString().ToLowerInvariant())", "commit=$commit", "sha256=$($gate.sha256)" >> $env:GITHUB_OUTPUT
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: almond-rust-archive-${{ inputs.candidate_attempt }}
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Publish the qualified archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ needs.gate.outputs.commit }}
+          ARCHIVE_SHA: ${{ needs.gate.outputs.sha256 }}
+          PRERELEASE: ${{ needs.gate.outputs.prerelease }}
+        run: |
+          (cd candidate && sha256sum --check SHA256SUMS)
+          test "$(sha256sum candidate/almond-windows-x64.zip | cut -d ' ' -f 1)" = "$ARCHIVE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$COMMIT"
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" \
+            candidate/almond-windows-x64.zip candidate/SHA256SUMS

@@ -19,3 +19,14 @@ Upstream excerpts: Copyright 2016, 2018, 2019, 2025 The Bazel Authors.
 The upstream rules_cc material is licensed under Apache License 2.0.
 Upstream: https://github.com/bazelbuild/rules_cc/tree/0.2.25
 License text: LICENSES/Apache-2.0.txt
+
+The Rust CLI includes the unmodified Full Moon Lua parser by Kampfkarren
+and its full_moon_derive macros. This material is available under
+Mozilla Public License 2.0. See LICENSES/MPL-2.0.txt.
+The exact versions used are listed in Cargo.lock. Corresponding sources:
+https://crates.io/api/v1/crates/full_moon/3.0.0/download
+https://crates.io/api/v1/crates/full_moon_derive/0.11.0/download
+
+The Rust CLI includes jsonc-parser by David Sherret under the MIT license.
+Upstream: https://github.com/dprint/jsonc-parser
+License text: LICENSES/jsonc-parser-MIT.txt

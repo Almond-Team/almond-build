@@ -1,0 +1,34 @@
+"""Conan entry point for managed requirements and declared generation hooks."""
+
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import MappingProxyType
+import json
+import runpy
+import sys
+
+from conan import ConanFile
+from conan.errors import ConanException
+
+# RUST_CONTEXT
+# RUST_HOOK
+
+
+class AlmondRequirements(ConanFile):
+    generators = "VirtualBuildEnv", "VirtualRunEnv"
+
+    def requirements(self):
+        for reference in HOST:
+            self.requires(reference)
+
+    def build_requirements(self):
+        for reference in BUILD:
+            self.tool_requires(reference)
+
+    def generate(self):
+        root = Path(self.generators_folder).resolve()
+        for name, hook in GENERATE["hooks"].items():
+            output = (root / "extensions" / name).resolve()
+            if not output.is_relative_to(root):
+                raise ConanException(f"Conan hook {name!r} escaped its output directory")
+            run_hook(GENERATE, name, hook, output)

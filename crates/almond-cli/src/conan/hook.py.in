@@ -1,0 +1,19 @@
+def run_hook(context, name, hook, output):
+    output.mkdir(parents=True, exist_ok=True)
+    arguments = MappingProxyType({
+        "source": Path(context["source"]),
+        "profile": context["profile"],
+        "options": MappingProxyType(context["options"]),
+        "targets": tuple(hook["targets"]),
+        "inputs": tuple(map(Path, hook["inputs"])),
+        "outputs": tuple(hook["outputs"]),
+        "output": output,
+    })
+    with redirect_stdout(sys.stderr):
+        callback = runpy.run_path(hook["file"])[hook["symbol"]]
+        if callback(arguments) is not None:
+            raise ConanException(f"Conan hook {name!r} must write its declared outputs")
+    for file in hook["outputs"]:
+        path = (output / file).resolve()
+        if not path.is_relative_to(output) or not path.is_file():
+            raise ConanException(f"Conan hook {name!r} is missing declared output {file!r}")
