@@ -9,7 +9,7 @@ diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchai
              "%{msvc_ml_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
              "%{msvc_link_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
              "%{msvc_lib_path_" + target_arch + "}": "vc_installation_error_" + target_arch + ".bat",
-@@ -757,7 +758,28 @@
+@@ -757,7 +758,45 @@
      support_debug_fastlink = _is_support_debug_fastlink(repository_ctx, build_tools["LINK"])
      write_builtin_include_directory_paths(repository_ctx, "msvc", escaped_cxx_include_directories, file_suffix = "_msvc")
  
@@ -17,9 +17,26 @@ diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchai
 +    cl = build_tools["CL"]
 +    driver_files = ""
 +    if target_arch == "x64" and not llvm_path:
++        native = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_NATIVE_DRIVER")
++        identity = repository_ctx.getenv("ALMOND_BAZEL_NATIVE_DRIVER_SHA256")
 +        python = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_PYTHON")
 +        driver = _get_path_env_var(repository_ctx, "ALMOND_BAZEL_MSVC_DRIVER")
-+        if python and driver:
++        if native and identity:
++            launcher = "msvc_almond_cl.bat"
++            repository_ctx.file(launcher, "\r\n".join([
++                "@echo off",
++                "setlocal DisableDelayedExpansion",
++                "rem Almond compiler driver SHA-256: %s" % identity,
++                '"%s" compiler-driver "%s" -- %%*' % (
++                    native.replace("%", "%%"),
++                    cl.replace("/", "\\").replace("%", "%%"),
++                ),
++                "exit /b %ERRORLEVEL%",
++                "",
++            ]))
++            cl = launcher
++            driver_files = '"msvc_almond_cl.bat",'
++        elif python and driver:
 +            # Decode MSVC ANSI output and keep imported IFCs in the action cache.
 +            launcher = "msvc_almond_cl.bat"
 +            repository_ctx.template("msvc_bazel_driver.py", repository_ctx.path(driver), {}, executable = False)
@@ -39,7 +56,7 @@ diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchai
      if not support_parse_showincludes:
          auto_configure_warning("""
  Header pruning has been disabled since Bazel failed to recognize the output of /showIncludes.
-@@ -777,7 +799,8 @@
+@@ -777,7 +816,8 @@
          "%{msvc_cxx_builtin_include_directories_" + target_arch + "}": "        " + ",\n        ".join(escaped_cxx_include_directories),
          "%{msvc_env_path_" + target_arch + "}": escape_string(env["PATH"]),
          "%{msvc_env_lib_" + target_arch + "}": escape_string(env["LIB"]),
@@ -49,7 +66,7 @@ diff --git a/cc/private/toolchain/windows_cc_configure.bzl b/cc/private/toolchai
          "%{msvc_ml_path_" + target_arch + "}": build_tools.get("ML", "msvc_arm_toolchain_does_not_support_ml"),
          "%{msvc_link_path_" + target_arch + "}": build_tools["LINK"],
          "%{msvc_lib_path_" + target_arch + "}": build_tools["LIB"],
-@@ -866,11 +889,14 @@
+@@ -866,11 +906,14 @@
      return clang_cl_vars
  
  def _get_msvc_deps_scanner_vars(repository_ctx, paths, template_vars, target_arch = "x64"):

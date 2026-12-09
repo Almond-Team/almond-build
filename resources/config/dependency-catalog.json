@@ -1,0 +1,2535 @@
+[
+  {
+    "name": "Git",
+    "category": "build-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "0–1",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системная установка. Проверить версию и работу submodules.",
+    "reports": [
+      "docs/qualification/conan-qualification.md",
+      "docs/reference/dependencies.md:62"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "PowerShell",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "0–1",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системная установка. Закрепить поддерживаемый основной выпуск Windows-скриптов.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:63"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Python",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "0–1",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Подготовленный интерпретатор или квалифицированная системная установка. Закрепить версию для Conan и утилит.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:64"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "OpenSpec",
+    "category": "build-tools",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "0",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Установленная утилита планирования. Проверять схему и `validate --strict`.",
+    "reports": [
+      "docs/reference/dependencies.md:65"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Graphify",
+    "category": "build-tools",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "0",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Установленная утилита навигации. Граф сборки Conan ведётся отдельно.",
+    "reports": [
+      "docs/reference/dependencies.md:66"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Conan 2",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "2.34.0"
+    ],
+    "evidence": "Управляемая версия в Python-окружении или проверенная установка. Закрепить версию и конфигурацию remotes.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:67"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Xmake",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "3.1.2"
+    ],
+    "evidence": "Официальный бинарник в управляемом кеше или проверенная установка. Проверить `vsxmake` и модули.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:68"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Bazelisk",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "1.31.0"
+    ],
+    "evidence": "Официальный бинарник или проверенная установка. Закреплять выбранную версию утилиты.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:69"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Bazel",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "9.2.0"
+    ],
+    "evidence": "Подготовка через Bazelisk по закреплённой `.bazelversion`. Проверить кеш для работы без сети.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:70"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "rules_cc",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Правила Bazel",
+    "versions": [
+      "0.2.25"
+    ],
+    "evidence": "Bzlmod и lock-файл. Проверить версию, необходимую для MSVC и clang-cl модулей.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:71"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Lavender",
+    "category": "build-tools",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "1, кандидат",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Проверить закреплённую ревизию как основу Bazel `.sln`. При непригодности использовать собственный адаптер.",
+    "reports": [
+      "docs/reference/dependencies.md:72"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MSVC, MSVC STL и link.exe",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Visual Studio Build Tools, системное обнаружение. Закрепить toolset и верифицировать фактические версии.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:73"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Windows SDK, UCRT и MSBuild",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системные компоненты образа или рабочей станции. Проверять обнаружение и соответствие профилю.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:74"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Visual C++ runtime / redistributable",
+    "category": "build-tools",
+    "level": "unverified",
+    "role": "Host",
+    "status": "2, по CRT",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Версия и способ развёртывания определяются выбранным CRT и правилами поставки.",
+    "reports": [
+      "docs/reference/dependencies.md:75"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Visual Studio",
+    "category": "build-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "1",
+    "source": "Системная установка",
+    "versions": [
+      "18.12.1"
+    ],
+    "evidence": "Системная установка для квалификации `.sln` и MSVC отладки.",
+    "reports": [
+      "docs/qualification/build-qualification.md#ide",
+      "docs/reference/dependencies.md:76"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "JetBrains Rider",
+    "category": "build-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "1",
+    "source": "Системная установка",
+    "versions": [
+      "2026.3.0.2"
+    ],
+    "evidence": "Системная установка. Проверить открытие и запуск solution в поддерживаемой версии.",
+    "reports": [
+      "docs/qualification/build-qualification.md#ide",
+      "docs/reference/dependencies.md:77"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "LLVM / clang-cl и clang-scan-deps",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "1",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Закреплённый дистрибутив LLVM или проверенная установка. Сканер привязан к версии компилятора.",
+    "reports": [
+      "docs/qualification/windows-qualification.md",
+      "docs/reference/dependencies.md:78"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CMake",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "2, по рецепту",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Конкретная версия как зависимость сборки стороннего рецепта. Тестовый граф фиксирует CMake для GoogleTest.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md",
+      "docs/reference/dependencies.md:79"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Ninja",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "2, по рецепту",
+    "source": "Системная утилита",
+    "versions": [],
+    "evidence": "Готовый инструмент из выбранной установки Visual Studio или `PATH` для сборки GoogleTest под clang-cl.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md",
+      "docs/reference/dependencies.md:80"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Fortran toolchain",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "5, кандидат",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системный или управляемый toolchain по провайдеру. Квалифицировать ABI и используемый runtime независимо.",
+    "reports": [
+      "docs/guides/numerical-addons.md",
+      "docs/reference/dependencies.md:81"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "GCC и Clang для Linux",
+    "category": "build-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "7, кандидаты",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Отдельные поддерживаемые системные комплекты и Conan-профили Linux после решения о платформе.",
+    "reports": [
+      "docs/development/debian-qualification.md",
+      "docs/reference/dependencies.md:82"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "clang-format",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "2",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Поставлять с закреплённым LLVM или находить точную версию для CI.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md#форматирование-линтеры-и-api",
+      "docs/reference/dependencies.md:88"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "clang-tidy",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "2–3",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Тот же подход. Сопоставить версию с компиляцией и compile database.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:89"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Clang Static Analyzer (включая clang-analyzer и scan-build)",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент LLVM. Независимый запуск после отбора обязательных диагностик.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:90"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "lld / lld-link",
+    "category": "quality-tools",
+    "level": "build",
+    "role": "Build",
+    "status": "4, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент LLVM. Проверить Windows COFF, PDB и ThinLTO.",
+    "reports": [
+      "docs/guides/optimization.md#выбор-lto-и-обучение-pgo",
+      "docs/reference/dependencies.md:91"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "LLDB",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [
+      "23.1.0"
+    ],
+    "evidence": "LLDB 23.1.0 проверен с clang-cl, Windows PDB и доступной Python DLL.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:92"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-profdata",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Закрепить рядом с инструментированным Clang для покрытия и PGO.",
+    "reports": [
+      "docs/guides/instrumentation.md",
+      "docs/reference/dependencies.md:93"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-cov",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Совместимая версия LLVM для отчётов покрытия.",
+    "reports": [
+      "docs/guides/instrumentation.md",
+      "docs/reference/dependencies.md:94"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-objdump",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Из обнаруженного комплекта LLVM для диагностики дизассемблирования.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:95"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-readobj",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "2–4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Из обнаруженного LLVM для COFF, экспортов и импортов.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:96"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-nm",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Из обнаруженного LLVM для символов архивов и бинарников.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:97"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-size",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Из обнаруженного LLVM для измерений размера секций.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:98"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-mca",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Из обнаруженного LLVM для оценки пропускной способности участков кода.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:99"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-symbolizer",
+    "category": "quality-tools",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Совместимый с инструментированием инструмент LLVM для стеков.",
+    "reports": [
+      "docs/reference/dependencies.md:100"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llvm-pdbutil",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "2–4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Совместимый с форматом PDB инструмент LLVM для диагностики символов.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:101"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "opt",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "7, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Проверен анализ IR из отдельного переносимого LLVM SDK 23.1.6.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:102"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "llc",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "7, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Проверен codegen Windows COFF из LLVM IR в переносимом SDK 23.1.6.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:103"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "LibTooling",
+    "category": "quality-tools",
+    "level": "probe",
+    "role": "Build",
+    "status": "7, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "AST-поиск проверен через clang-query 23.1.6. Для своей утилиты нужен совпадающий Clang SDK.",
+    "reports": [
+      "docs/reference/dependencies.md:104"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MLIR",
+    "category": "quality-tools",
+    "level": "unverified",
+    "role": "Build",
+    "status": "7, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Отдельный LLVM/MLIR SDK для квалификации многоступенчатого генератора. В проверенном Windows SDK MLIR отсутствует.",
+    "reports": [
+      "docs/reference/dependencies.md:105"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "ASan, UBSan и LLVM profile runtime",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Host",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Поставляются квалифицированным toolchain. Версии и способ развёртывания зависимы от профиля.",
+    "reports": [
+      "docs/guides/instrumentation.md",
+      "docs/reference/dependencies.md:106"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MSan, TSan, LSan, HWASan, DFSan и TySan runtime",
+    "category": "quality-tools",
+    "level": "unverified",
+    "role": "Host",
+    "status": "7, кандидаты",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Только для отдельно квалифицированных целей и версий LLVM.",
+    "reports": [
+      "docs/reference/dependencies.md:107"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MSVC /analyze",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент системного MSVC toolset. Определить отдельный набор проверок и отчёт.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:108"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "cppcheck",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3, кандидат",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Управляемый бинарник или проверенная установка для второго статического анализа.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:109"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "PVS-Studio",
+    "category": "quality-tools",
+    "level": "probe",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Поиск установленной версии или настройка образа. Проверить доступ к лицензии при включении.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:110"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CodeQL",
+    "category": "quality-tools",
+    "level": "unverified",
+    "role": "CI",
+    "status": "3, опция",
+    "source": "Профиль CI или внешний сервис",
+    "versions": [],
+    "evidence": "Управляется выбранным CI workflow и его версией. Проверить режим анализа реальной компиляции.",
+    "reports": [
+      "docs/reference/dependencies.md:111"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "IWYU",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "3, кандидат",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "0.27"
+    ],
+    "evidence": "Закреплённая совместимая с Clang сборка, включая проверку кода с модулями.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#статический-анализ",
+      "docs/reference/dependencies.md:112"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Dr. Memory",
+    "category": "quality-tools",
+    "level": "probe",
+    "role": "Внешний",
+    "status": "3, кандидат",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Проверенная системная установка для конкретной Windows и процесса.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:113"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Application Verifier",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаружить системную установку на диагностической машине.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:114"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "PageHeap и GFlags",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Компоненты Windows debugging tools. Включение для выбранного процесса.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:115"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "UMDH",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Компонент Windows debugging tools для сравнения снимков heap.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:116"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CRT Debug Heap",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Host",
+    "status": "3, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Часть отладочного CRT MSVC. Проверить применимость режима.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:117"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "WinDbg",
+    "category": "quality-tools",
+    "level": "probe",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системная установка. Использовать вместе с символами релиза.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md#проблемы-с-памятью",
+      "docs/reference/dependencies.md:118"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Visual Studio Memory Usage",
+    "category": "quality-tools",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "3, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Компонент Visual Studio. Поиск с выбранной установкой IDE.",
+    "reports": [
+      "docs/reference/dependencies.md:119"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Doxygen",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "2",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "1.18.0"
+    ],
+    "evidence": "Закреплённая версия через подготовку или проверенный системный бинарник.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md#форматирование-линтеры-и-api",
+      "docs/reference/dependencies.md:120"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Sphinx",
+    "category": "release",
+    "level": "run",
+    "role": "Build",
+    "status": "6, опция",
+    "source": "Локальное Python-окружение",
+    "versions": [
+      "8.2.3",
+      "0.1.0"
+    ],
+    "evidence": "8.2.3 собрал HTML-руководство 0.1.0 и отклонил устаревшую API-ссылку.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:121"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Breathe",
+    "category": "release",
+    "level": "run",
+    "role": "Build",
+    "status": "6, опция",
+    "source": "Локальное Python-окружение",
+    "versions": [
+      "4.36.0"
+    ],
+    "evidence": "4.36.0 отобразил шаблоны из Doxygen XML и их ссылки в Sphinx.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:122"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MrDocs",
+    "category": "release",
+    "level": "run",
+    "role": "Build",
+    "status": "6, кандидат",
+    "source": "Переносимый Windows-выпуск",
+    "versions": [
+      "2026.11.10"
+    ],
+    "evidence": "Выпуск 2026.11.10 отобразил шаблон заголовка для C++20 и C++23. Модульный экспорт отсутствовал в XML.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:123"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Ruff",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "2",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "0.17.6"
+    ],
+    "evidence": "Управляемая или проверенная версия для Python-файлов.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md#форматирование-линтеры-и-api",
+      "docs/reference/dependencies.md:124"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "StyLua",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "2",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "2.6.0"
+    ],
+    "evidence": "Управляемая или проверенная версия для Lua-файлов.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md#форматирование-линтеры-и-api",
+      "docs/reference/dependencies.md:125"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Buildifier",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "1–2",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "10.2.0"
+    ],
+    "evidence": "Управляемая или проверенная версия для Starlark.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md#форматирование-линтеры-и-api",
+      "docs/reference/dependencies.md:126"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "sccache",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "4, опция",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "23.1.0"
+    ],
+    "evidence": "Закреплённая версия 0.20.1. Проверены обычные объекты и именованные PCM с clang-cl 23.1.0 и символы с `/Z7`. Действия с IFC MSVC проходят мимо кеша.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:127"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "ccache",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "7, опция",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "23.1.0"
+    ],
+    "evidence": "Закреплённая версия 4.14.4. Проверены обычные объекты clang-cl 23.1.0 с `/Z7`. Квалификация модульных действий остаётся открытой.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:128"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Clang -ftime-trace",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Build",
+    "status": "4, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Входит в Clang. Проверены трасса выбранной цели Xmake и чтение в Perfetto 59.1.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:129"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MSVC Build Insights",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Версия SDK или toolchain",
+    "versions": [
+      "2.7.26040201"
+    ],
+    "evidence": "Системный vcperf 2.7.26040201 подтвердил запись компиляции интерфейса модуля и экспорт ETL и JSON.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:130"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Perfetto",
+    "category": "quality-tools",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаруживаемый анализатор или viewer совместимого формата трасс.",
+    "reports": [
+      "docs/guides/compiler-tools.md",
+      "docs/reference/dependencies.md:131"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Speedscope",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Системная установка",
+    "versions": [
+      "1.25.0"
+    ],
+    "evidence": "Viewer для поддерживаемых форматов стековых выборок.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:132"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "GoogleTest",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "2",
+    "source": "Граф Conan",
+    "versions": [
+      "1.17.0"
+    ],
+    "evidence": "Conan-пакет для общей тестовой конфигурации. Проверить Windows и обе системы сборки.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md",
+      "docs/reference/dependencies.md:138"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "GoogleMock",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "2",
+    "source": "Граф Conan",
+    "versions": [
+      "1.17.0"
+    ],
+    "evidence": "Часть GoogleTest. Включать в цели, проверяющие интерфейсные границы.",
+    "reports": [
+      "docs/qualification/cpp-qualification.md",
+      "docs/reference/dependencies.md:139"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Catch2",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan-рецепт и отчёт тестов после квалификации конкретного продукта.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:140"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "snitch",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Квалифицировать рецепт или сборку закреплённых исходников для constexpr-сценариев.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:141"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Trompeloeil",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Опциональная библиотека подмены через проверенный Conan-рецепт или внутреннюю упаковку.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:142"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "FakeIt",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Альтернативная опциональная библиотека подмены с проверкой нужного CRT и компилятора.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:143"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "RapidCheck",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Проверяемый рецепт или сборка исходников. Тест интеграции GoogleTest и сохранения seed.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:144"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "FuzzTest",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3, кандидат",
+    "source": "Граф Conan",
+    "versions": [
+      "2026-06-29"
+    ],
+    "evidence": "Закреплённый рецепт и его транзитивные зависимости. Native Windows проверяется отдельно.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:145"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "libFuzzer",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "3",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Runtime из подходящей установки LLVM. Квалификация clang-cl, ASan и CRT.",
+    "reports": [
+      "docs/guides/windows-diagnostics.md",
+      "docs/reference/dependencies.md:146"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "WinAFL",
+    "category": "testing",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "7, кандидат",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Отдельная подготовленная среда для тестирования собственных готовых бинарников Almond.",
+    "reports": [
+      "docs/reference/dependencies.md:147"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Google Benchmark",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "4",
+    "source": "Граф Conan",
+    "versions": [
+      "1.10.0"
+    ],
+    "evidence": "Общий Conan-пакет и пригодные к сравнению результаты JSON.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:148"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "ankerl::nanobench",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "4, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Опциональный Conan-рецепт или сборка закреплённой версии для микрозамеров.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:149"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Catch2 Benchmark",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "4, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Возможность пакета Catch2 в проектах, которые уже его выбрали.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:150"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Celero",
+    "category": "testing",
+    "level": "run",
+    "role": "Test",
+    "status": "4, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Конфигурация рецепта и фиксированные параметры измерения для нужных сценариев.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:151"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Bencher",
+    "category": "testing",
+    "level": "run",
+    "role": "CI",
+    "status": "4, опция",
+    "source": "Профиль CI или внешний сервис",
+    "versions": [
+      "0.6.17"
+    ],
+    "evidence": "Закрепить CLI/адаптер и подключать выбранное хранилище истории по потребности.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:152"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CodSpeed",
+    "category": "testing",
+    "level": "run",
+    "role": "CI",
+    "status": "4, опция",
+    "source": "Профиль CI или внешний сервис",
+    "versions": [
+      "5.8.1"
+    ],
+    "evidence": "C++-пример проверен на runner 5.8.1 в режиме CPU-симуляции в госте Debian x64. Артефакты этой версии runner доступны для Linux и macOS.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:153"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Plotly",
+    "category": "testing",
+    "level": "run",
+    "role": "CI",
+    "status": "4, опция",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Версия в Python-окружении бенчмарков для локальных и CI-отчётов.",
+    "reports": [
+      "docs/guides/benchmarking.md",
+      "docs/reference/dependencies.md:154"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "GitHub Actions и выделенный Windows-раннер",
+    "category": "testing",
+    "level": "unverified",
+    "role": "CI",
+    "status": "2–4",
+    "source": "Профиль CI или внешний сервис",
+    "versions": [],
+    "evidence": "Явные версии действий и образов. Сопоставимые измерения закрепить за выделенной машиной.",
+    "reports": [
+      "docs/reference/dependencies.md:155"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Windows Performance Toolkit",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаруживать подходящую системную установку из Windows ADK.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:156"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "WPR",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент WPT для записи. Начать со встроенных профилей.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:157"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "WPA",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент WPT для анализа записей и проверки символов.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:158"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "xperf",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Компонент WPT для специализированной записи, в том числе SPGO.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:159"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Intel VTune",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Поиск установленной версии или явного пути. Подбор совместимых символов.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:160"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "AMD uProf",
+    "category": "testing",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Поиск установленной версии и поддерживаемого CPU.",
+    "reports": [
+      "docs/reference/dependencies.md:161"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Tracy client",
+    "category": "testing",
+    "level": "run",
+    "role": "Host",
+    "status": "4, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan-пакет при включении профиля приложения. Идентичность инструментированных артефактов учитывает выбор.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:162"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Tracy viewer",
+    "category": "testing",
+    "level": "run",
+    "role": "Внешний",
+    "status": "4, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Поиск или подготовка совместимой версии для записи клиента.",
+    "reports": [
+      "docs/guides/profiling.md",
+      "docs/reference/dependencies.md:163"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "TracyVulkan.hpp",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Tracy 0.14.1. На Intel UHD в трассе сопоставлены CPU-кадр и GPU-зона dispatch. [Воспроизведение](../qualification/gpu-qualification.md#зоны-tracy-vulkan)",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:164"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CBLAS",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Интерфейс из выбранной установки или Conan-пакета провайдера. Отдельный рецепт под проверенным именем не найден.",
+    "reports": [
+      "docs/guides/cpu-numerical-backends.md",
+      "docs/reference/dependencies.md:170"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "LAPACKE",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Интерфейс из провайдера, включая подходящую конфигурацию OpenBLAS. Проверить ширину индексов.",
+    "reports": [
+      "docs/guides/cpu-numerical-backends.md",
+      "docs/reference/dependencies.md:171"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CLAPACK",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "7, кандидат",
+    "source": "Закреплённый исходник, для подключения в граф потребуется рецепт Conan",
+    "versions": [
+      "3.2.1"
+    ],
+    "evidence": "Для совместимости проверена сборка 3.2.1 из закреплённого архива Netlib и решение через `dgesv_`.",
+    "reports": [
+      "docs/guides/numerical-addons.md",
+      "docs/reference/dependencies.md:172"
+    ],
+    "aliases": [
+      "clapack"
+    ]
+  },
+  {
+    "name": "BLAS++ Netlib",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Закреплённый исходник, для подключения в граф потребуется рецепт Conan",
+    "versions": [
+      "2025.05.28"
+    ],
+    "evidence": "Сценарий GEMM на закреплённой версии 2025.05.28 с oneMKL LP64. [Квалификация](../guides/numerical-addons.md#reference-lapack-clapack-и-c-обёртки)",
+    "reports": [
+      "docs/guides/numerical-addons.md",
+      "docs/reference/dependencies.md:173"
+    ],
+    "aliases": [
+      "blas++"
+    ]
+  },
+  {
+    "name": "LAPACK++ Netlib",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Закреплённый исходник, для подключения в граф потребуется рецепт Conan",
+    "versions": [
+      "2025.05.28"
+    ],
+    "evidence": "Сценарий `gesv` на закреплённой версии 2025.05.28 с тем же oneMKL LP64. [Квалификация](../guides/numerical-addons.md#reference-lapack-clapack-и-c-обёртки)",
+    "reports": [
+      "docs/guides/numerical-addons.md",
+      "docs/reference/dependencies.md:174"
+    ],
+    "aliases": [
+      "lapack++"
+    ]
+  },
+  {
+    "name": "Reference LAPACK Netlib",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host/Test",
+    "status": "5–7, кандидат",
+    "source": "Закреплённый исходник, для подключения в граф потребуется рецепт Conan",
+    "versions": [
+      "3.12.1"
+    ],
+    "evidence": "Сценарий 3.12.1 LP64 с BLIS и проверкой C-интерфейса LAPACKE. [Квалификация](../guides/numerical-addons.md#reference-lapack-clapack-и-c-обёртки)",
+    "reports": [
+      "docs/guides/numerical-addons.md",
+      "docs/reference/dependencies.md:175"
+    ],
+    "aliases": [
+      "netlib",
+      "lapack"
+    ]
+  },
+  {
+    "name": "OpenBLAS",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5",
+    "source": "Граф Conan с явной подготовкой исходной сборки",
+    "versions": [
+      "0.3.30"
+    ],
+    "evidence": "`openblas/0.3.30` из Conan Center. Точные исходные Windows-бинарники MSVC и clang-cl для Release /MD, LAPACK и потоков отсутствовали. [Конфигурации и воспроизведение](../guides/cpu-numerical-backends.md)",
+    "reports": [
+      "docs/guides/cpu-numerical-backends.md",
+      "docs/reference/dependencies.md:176"
+    ],
+    "aliases": [
+      "openblas"
+    ]
+  },
+  {
+    "name": "Intel oneAPI SDK (включая DPC++/SYCL)",
+    "category": "math",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "5–7, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Поиск выбранной установки. Официальное обновление пользователем или образом CI.",
+    "reports": [
+      "docs/reference/dependencies.md:177"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Intel oneMKL",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5, кандидат, проверен на примере",
+    "source": "Системная установка или пакет",
+    "versions": [
+      "2026.2.2"
+    ],
+    "evidence": "Официальные Windows wheels 2026.2.2, явный SDK root. Проверены LP64, ILP64, последовательный слой и локальная упаковка Conan. [Проверка](../guides/numerical-addons.md#intel-onemkl)",
+    "reports": [
+      "docs/guides/numerical-addons.md#intel-onemkl",
+      "docs/reference/dependencies.md:178"
+    ],
+    "aliases": [
+      "mkl",
+      "onemkl"
+    ]
+  },
+  {
+    "name": "AMD AOCL-BLAS и AOCL-LAPACK",
+    "category": "math",
+    "level": "unverified",
+    "role": "Host",
+    "status": "5, кандидаты",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Проверка ожидает оба компонента AOCL 5.3 Windows x64. [Состав поставки](../guides/numerical-addons.md#amd-aocl)",
+    "reports": [
+      "docs/reference/dependencies.md:179"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "BLIS и при необходимости libFLAME",
+    "category": "blas-lapack",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидаты",
+    "source": "Системная установка или исходники",
+    "versions": [
+      "2.1"
+    ],
+    "evidence": "BLIS 2.1 проверен как внешняя установка и сборка из закреплённых исходников с локальной упаковкой Conan. LAPACK-партнёр проверяется отдельно. [Проверка](../guides/numerical-addons.md#blis)",
+    "reports": [
+      "docs/guides/numerical-addons.md#blis",
+      "docs/reference/dependencies.md:180"
+    ],
+    "aliases": [
+      "blis"
+    ]
+  },
+  {
+    "name": "Fortran и OpenMP runtime",
+    "category": "math",
+    "level": "unverified",
+    "role": "Host",
+    "status": "5, по провайдеру",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Проверять фактические DLL выбранного провайдера и разрешённый способ поставки.",
+    "reports": [
+      "docs/reference/dependencies.md:181"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Highway",
+    "category": "simd",
+    "level": "run",
+    "role": "Host",
+    "status": "4, кандидат",
+    "source": "Граф Conan",
+    "versions": [
+      "1.4.0"
+    ],
+    "evidence": "Conan-пакет или закреплённые исходники по выбору SIMD-пути. Проверка dispatch на нескольких ISA.",
+    "reports": [
+      "docs/guides/optimization.md#simd-и-генераторы",
+      "docs/reference/dependencies.md:182"
+    ],
+    "aliases": [
+      "highway"
+    ]
+  },
+  {
+    "name": "xsimd",
+    "category": "simd",
+    "level": "run",
+    "role": "Host",
+    "status": "4, кандидат",
+    "source": "Граф Conan",
+    "versions": [
+      "14.3.0"
+    ],
+    "evidence": "Альтернативная закреплённая библиотека и проверка типов и ISA.",
+    "reports": [
+      "docs/guides/optimization.md#simd-и-генераторы",
+      "docs/reference/dependencies.md:183"
+    ],
+    "aliases": [
+      "xsimd"
+    ]
+  },
+  {
+    "name": "ISPC",
+    "category": "simd",
+    "level": "run",
+    "role": "Build",
+    "status": "4, кандидат",
+    "source": "Закреплённая утилита",
+    "versions": [
+      "1.32.0"
+    ],
+    "evidence": "Закреплённый tool_requires или утверждённый бинарник. Выходы привязать к целевому ISA и ABI.",
+    "reports": [
+      "docs/guides/optimization.md#simd-и-генераторы",
+      "docs/reference/dependencies.md:184"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "LIBXSMM",
+    "category": "math",
+    "level": "unverified",
+    "role": "Host",
+    "status": "5, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Опциональная сборка закреплённой версии для малых матричных задач.",
+    "reports": [
+      "docs/reference/dependencies.md:185"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "SLEEF",
+    "category": "simd",
+    "level": "run",
+    "role": "Host",
+    "status": "5, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Квалификация закреплённой версии при наличии горячих векторных функций.",
+    "reports": [
+      "docs/guides/optimization.md#численные-узкие-места",
+      "docs/reference/dependencies.md:186"
+    ],
+    "aliases": [
+      "sleef"
+    ]
+  },
+  {
+    "name": "GA-компилятор",
+    "category": "simd",
+    "level": "probe",
+    "role": "Build",
+    "status": "4–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Собственный версионируемый инструмент Almond при появлении генерации ядер.",
+    "reports": [
+      "docs/guides/optimization.md#simd-и-генераторы",
+      "docs/reference/dependencies.md:187"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Eigen",
+    "category": "math",
+    "level": "build",
+    "role": "Host/Test",
+    "status": "1–2",
+    "source": "Граф Conan",
+    "versions": [
+      "5.0.1"
+    ],
+    "evidence": "Conan-рецепт. В квалификационном примере публичный заголовок проверяет транзитивность и ABI-макросы.",
+    "reports": [
+      "docs/qualification/conan-qualification.md",
+      "docs/reference/dependencies.md:188"
+    ],
+    "aliases": [
+      "eigen"
+    ]
+  },
+  {
+    "name": "GLM",
+    "category": "math",
+    "level": "run",
+    "role": "Test/Host",
+    "status": "2–5, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 1.0.3. Проверены layout, поворот и соглашения о глубине на примере.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:189"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "xtensor",
+    "category": "math",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 0.27.1. Проверен broadcasting трёхмерных массивов.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:190"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "NLopt",
+    "category": "math",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 2.11.0. Проверен встроенный SLSQP на задаче с ограничением.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:191"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Ipopt",
+    "category": "math",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Системная установка или пакет",
+    "versions": [],
+    "evidence": "Официальный Windows x64 MSVC /MD архив 3.14.19. Проверены MUMPS и импортируемые runtime.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:192"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "SUNDIALS",
+    "category": "math",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 7.5.0. Проверен ARKODE ERKStep на задаче ODE.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:193"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Boost.Math",
+    "category": "math",
+    "level": "run",
+    "role": "Test/Host",
+    "status": "3–5, опция",
+    "source": "Граф Conan",
+    "versions": [
+      "1.91.0"
+    ],
+    "evidence": "Boost 1.91.0 из Conan Center. Проверены гамма-функция и функция ошибок.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:194"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Boost.Multiprecision",
+    "category": "math",
+    "level": "run",
+    "role": "Test/Host",
+    "status": "3–5, опция",
+    "source": "Граф Conan",
+    "versions": [
+      "1.91.0"
+    ],
+    "evidence": "Boost 1.91.0 из Conan Center. Проверен FP-эталон с повышенной точностью.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:195"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CppAD",
+    "category": "autodiff",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Системная установка или исходники",
+    "versions": [
+      "20260000.0"
+    ],
+    "evidence": "Закреплённые исходники 20260000.0. Тест градиента на double.",
+    "reports": [
+      "docs/guides/numerical-addons.md#автоматическое-дифференцирование",
+      "docs/reference/dependencies.md:196"
+    ],
+    "aliases": [
+      "cppad"
+    ]
+  },
+  {
+    "name": "autodiff",
+    "category": "autodiff",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Системная установка или исходники",
+    "versions": [],
+    "evidence": "Закреплённые исходники 1.1.2. Тест того же градиента на dual.",
+    "reports": [
+      "docs/guides/numerical-addons.md#автоматическое-дифференцирование",
+      "docs/reference/dependencies.md:197"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Enzyme",
+    "category": "math",
+    "level": "unverified",
+    "role": "Build",
+    "status": "7, кандидат",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "Отложен до Windows-плагина и комплекта разработки, совпадающего с LLVM 23.1.0.",
+    "reports": [
+      "docs/reference/dependencies.md:198"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "oneTBB",
+    "category": "parallel",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 2023.1.0. Проверены вложенные задачи с бюджетами 1 и 2.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:199"
+    ],
+    "aliases": [
+      "tbb"
+    ]
+  },
+  {
+    "name": "Taskflow",
+    "category": "parallel",
+    "level": "run",
+    "role": "Host",
+    "status": "5–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 4.0.0. Проверены вложенные subflow с теми же бюджетами.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:200"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "OpenMP",
+    "category": "parallel",
+    "level": "run",
+    "role": "Build/Host",
+    "status": "5–7, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Вложенные области проверены у MSVC 14.52 с `vcomp140.dll`.",
+    "reports": [
+      "docs/guides/numerical-addons.md#математические-зависимости-и-тесты",
+      "docs/reference/dependencies.md:201"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "mimalloc",
+    "category": "allocators",
+    "level": "run",
+    "role": "Host",
+    "status": "6–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 3.5.1. Проверен на однопоточном батче малых выделений.",
+    "reports": [
+      "docs/guides/numerical-addons.md#аллокаторы",
+      "docs/reference/dependencies.md:202"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "jemalloc",
+    "category": "allocators",
+    "level": "run",
+    "role": "Host",
+    "status": "6–7, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Conan 5.4.0. Сопоставлен с CRT и mimalloc на том же батче.",
+    "reports": [
+      "docs/guides/numerical-addons.md#аллокаторы",
+      "docs/reference/dependencies.md:203"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "std::pmr и C++26 <simd>",
+    "category": "math",
+    "level": "probe",
+    "role": "Host",
+    "status": "2 и 7",
+    "source": "Свойство стандарта или формата",
+    "versions": [
+      "16.2.0"
+    ],
+    "evidence": "Возможности STL. Экспериментальный std::simd::vec в GCC 16.2.0 проверен на численном эталоне с базовым SSE2. Поддержка MSVC STL ожидает появления заголовка.",
+    "reports": [
+      "docs/reference/dependencies.md:204"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Vulkan SDK, headers и loader",
+    "category": "gpu",
+    "level": "run",
+    "role": "Build/Host",
+    "status": "6, опция",
+    "source": "Системная установка или пакет",
+    "versions": [
+      "1.3.283.0"
+    ],
+    "evidence": "Квалифицированы SDK 1.3.283.0, системный loader и драйвер Intel UHD 101.7092. [GPU-квалификация](../qualification/gpu-qualification.md)",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:210"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Vulkan Compute и timestamp queries",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, опция",
+    "source": "Свойство стандарта или формата",
+    "versions": [],
+    "evidence": "На очереди Intel UHD проверены 36 бит таймстемпа, период и отдельное время `vkQueueSubmit`.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:211"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Slang",
+    "category": "gpu",
+    "level": "build",
+    "role": "Build",
+    "status": "6, основной для Vulkan",
+    "source": "Закреплённый кеш 2026.23, Vulkan SDK, `PATH` или явный путь",
+    "versions": [
+      "2026.23"
+    ],
+    "evidence": "`slangc` компилирует Slang в SPIR-V для Vulkan 1.2. Проверяются SHA-256 компилятора, DLL и исходников.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md#сборка-шейдеров-и-синхронизация",
+      "docs/reference/dependencies.md:212"
+    ],
+    "aliases": [
+      "slangc"
+    ]
+  },
+  {
+    "name": "DXC",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Build",
+    "status": "6, опция",
+    "source": "Утилита SDK либо явный путь",
+    "versions": [],
+    "evidence": "Путь совместимости для HLSL. Исполняемый файл из SDK, `PATH` или по явно заданному пути.",
+    "reports": [
+      "docs/reference/dependencies.md:213"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Vulkan Memory Allocator",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, опция",
+    "source": "Версия SDK или Conan-пакет",
+    "versions": [],
+    "evidence": "Заголовок из выбранного SDK. Проверено выделение и освобождение двух буферов.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:214"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Vulkan Validation Layers",
+    "category": "gpu",
+    "level": "run",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Проверено явное включение Khronos Validation Layers из SDK и отдельный отчёт о сообщениях и вычислении.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:215"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "SPIRV-Tools",
+    "category": "gpu",
+    "level": "run",
+    "role": "Build",
+    "status": "6, опция",
+    "source": "Закреплённая утилита",
+    "versions": [],
+    "evidence": "`spirv-val` из SDK или по явному пути. Проверена валидация модулей для Vulkan 1.2.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:216"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "RenderDoc",
+    "category": "gpu",
+    "level": "run",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системный RenderDoc 1.42. Проверены открытие RDC, Vulkan dispatch и два именованных буфера.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:217"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "NVIDIA Nsight Graphics",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаруживать выбранную установку и поддерживаемый GPU.",
+    "reports": [
+      "docs/reference/dependencies.md:218"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "NVIDIA Nsight Systems",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаруживать отдельно для системной трассы CPU/GPU.",
+    "reports": [
+      "docs/reference/dependencies.md:219"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "AMD Radeon GPU Profiler",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Обнаруживать совместимую установку и драйвер AMD.",
+    "reports": [
+      "docs/reference/dependencies.md:220"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Radeon Memory Visualizer",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Отдельный инструмент анализа использования GPU-памяти.",
+    "reports": [
+      "docs/reference/dependencies.md:221"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "GPUView",
+    "category": "gpu",
+    "level": "run",
+    "role": "Внешний",
+    "status": "6, опция",
+    "source": "В составе WPT из Windows ADK",
+    "versions": [
+      "10.0.26100.6901"
+    ],
+    "evidence": "Обычное открытие ETL в WPT 10.0.26100.6901 показало очередь Intel UHD и создало отчёт событий. В этом выпуске квалифицирован запуск без `-Stats`.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:222"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CUDA Toolkit / драйвер NVIDIA",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Внешний",
+    "status": "6, по провайдеру",
+    "source": "Системная установка",
+    "versions": [],
+    "evidence": "Системная установка. Проверить совместимость SDK, driver и Windows.",
+    "reports": [
+      "docs/reference/dependencies.md:223"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "cuBLAS",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Квалифицированный компонент выбранного CUDA Toolkit.",
+    "reports": [
+      "docs/reference/dependencies.md:224"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "cuBLASLt",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Явно проверить выбранные GEMM layout и алгоритмы.",
+    "reports": [
+      "docs/reference/dependencies.md:225"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "cuBLASXt",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Явно проверить выбранный SDK и многоустройственный сценарий.",
+    "reports": [
+      "docs/reference/dependencies.md:226"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "cuSOLVER",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Квалифицированный компонент CUDA для конкретных разложений.",
+    "reports": [
+      "docs/reference/dependencies.md:227"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "HIP SDK / TheRock и драйвер AMD",
+    "category": "gpu",
+    "level": "probe",
+    "role": "Внешний",
+    "status": "6, по провайдеру",
+    "source": "Системная установка",
+    "versions": [
+      "7.2.1"
+    ],
+    "evidence": "Выбранная системная поставка и матрица поддерживаемых систем и устройств.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md#обнаружение-hip-sdk-и-therock",
+      "docs/reference/dependencies.md:228"
+    ],
+    "aliases": [
+      "hip",
+      "therock"
+    ]
+  },
+  {
+    "name": "rocBLAS",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Подтвердить в выбранном нативном HIP SDK.",
+    "reports": [
+      "docs/reference/dependencies.md:229"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "rocSOLVER",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Подтвердить наличие и работу в выбранной поставке для Windows.",
+    "reports": [
+      "docs/reference/dependencies.md:230"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "hipBLAS",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Версия SDK или toolchain",
+    "versions": [],
+    "evidence": "Квалификация Windows и выбранного нижележащего HIP-провайдера.",
+    "reports": [
+      "docs/reference/dependencies.md:231"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "oneMath",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Выбранная версия oneMath и внешний SDK",
+    "versions": [],
+    "evidence": "Для BLAS на Intel GPU под Windows оценён бэкенд oneMKL с Intel DPC++. Для тестовой Intel UHD поддержка этой комбинации не подтверждена. [Результат](../qualification/gpu-qualification.md#границы-локальной-квалификации)",
+    "reports": [
+      "docs/reference/dependencies.md:232"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "MAGMA",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Квалифицировать выбранные исходники и сочетание CUDA/HIP с CPU BLAS.",
+    "reports": [
+      "docs/reference/dependencies.md:233"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CUTLASS",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Build/Host",
+    "status": "6, кандидат",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Закреплённые исходники и CUDA-toolchain для специализированного ядра.",
+    "reports": [
+      "docs/reference/dependencies.md:234"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "OpenCL loader и драйвер",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, по провайдеру",
+    "source": "Граф Conan и версия драйвера",
+    "versions": [
+      "2025.07.22"
+    ],
+    "evidence": "Проверены статический Khronos ICD loader 2025.07.22 и Intel OpenCL 3.0 NEO на Intel UHD.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md",
+      "docs/reference/dependencies.md:235"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "CLBlast",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Граф Conan",
+    "versions": [
+      "1.7.0"
+    ],
+    "evidence": "Пакет 1.7.0 из Conan Center собран под MSVC /MD. Нативный строчный SGEMM прошёл на Intel UHD.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md#устройство-и-численные-операции",
+      "docs/reference/dependencies.md:236"
+    ],
+    "aliases": [
+      "clblast"
+    ]
+  },
+  {
+    "name": "VkFFT",
+    "category": "gpu",
+    "level": "run",
+    "role": "Host",
+    "status": "6, кандидат",
+    "source": "Закреплённый исходник",
+    "versions": [
+      "1.3.4"
+    ],
+    "evidence": "Архив v1.3.4 закреплён SHA-256. Проверена 64-точечная C2C FP32 FFT через Vulkan.",
+    "reports": [
+      "docs/qualification/gpu-qualification.md#устройство-и-численные-операции",
+      "docs/reference/dependencies.md:237"
+    ],
+    "aliases": [
+      "vkfft"
+    ]
+  },
+  {
+    "name": "CycloneDX",
+    "category": "release",
+    "level": "run",
+    "role": "CI",
+    "status": "6, формат SBOM",
+    "source": "Версия формата",
+    "versions": [],
+    "evidence": "JSON 1.6 выбран для тестовой поставки и проверен по официальной схеме, Conan и Bzlmod.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:238"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "SPDX",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "CI",
+    "status": "6, опция формата",
+    "source": "Свойство стандарта или формата",
+    "versions": [],
+    "evidence": "Альтернативный формат SBOM или дополнительный экспорт по требованию потребителя.",
+    "reports": [
+      "docs/reference/dependencies.md:239"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Syft",
+    "category": "release",
+    "level": "run",
+    "role": "CI",
+    "status": "6, опция",
+    "source": "Официальный Windows ZIP в кеше",
+    "versions": [
+      "1.57.2"
+    ],
+    "evidence": "1.57.2 сверил хеши файлов поставки и обнаружил контрольное добавление.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:240"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "ScanCode Toolkit",
+    "category": "release",
+    "level": "run",
+    "role": "CI",
+    "status": "6, опция",
+    "source": "Локальное Python-окружение",
+    "versions": [
+      "32.5.0"
+    ],
+    "evidence": "32.5.0 сопоставил MPL-2.0 и BSD-3-Clause с файлами Eigen и OpenBLAS.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:241"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Crashpad",
+    "category": "release",
+    "level": "run",
+    "role": "Host",
+    "status": "6, опция",
+    "source": "Граф Conan",
+    "versions": [
+      "0.6.5"
+    ],
+    "evidence": "`sentry-crashpad/0.6.5` записал локальный дамп с идентичностью релизной DLL.",
+    "reports": [
+      "docs/qualification/release-qualification.md",
+      "docs/reference/dependencies.md:242"
+    ],
+    "aliases": []
+  },
+  {
+    "name": "Sentry Native",
+    "category": "gpu",
+    "level": "unverified",
+    "role": "Host",
+    "status": "6, опция",
+    "source": "Граф Conan",
+    "versions": [],
+    "evidence": "Продуктовый SDK и настройка выбранной системы отчётов о сбоях.",
+    "reports": [
+      "docs/reference/dependencies.md:243"
+    ],
+    "aliases": []
+  }
+]

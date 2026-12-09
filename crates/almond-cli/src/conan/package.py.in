@@ -1,0 +1,60 @@
+"""Publish binaries built by Almond to the selected Conan cache."""
+
+from contextlib import redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import MappingProxyType
+import json
+import runpy
+import shutil
+import sys
+
+from conan import ConanFile
+from conan.errors import ConanException
+
+# RUST_CONTEXT
+# RUST_HOOK
+
+
+class AlmondPackage(ConanFile):
+    name = SPEC["name"]
+    version = SPEC["version"]
+    package_type = SPEC["kind"]
+    settings = "os", "arch", "compiler", "build_type"
+
+    def requirements(self):
+        for reference in SPEC["host"]:
+            self.requires(reference)
+
+    def build_requirements(self):
+        for reference in SPEC["build"]:
+            self.tool_requires(reference)
+
+    def build(self):
+        raise ConanException("Run almond package create from the project to build this binary")
+
+    def package(self):
+        base = Path(self.build_folder)
+        payload = base / "payload"
+        context = json.loads((base / "hooks.json").read_text(encoding="utf-8"))
+        package = Path(self.package_folder)
+        shutil.copytree(payload, package, dirs_exist_ok=True)
+        for name, hook in context["hooks"].items():
+            with TemporaryDirectory(dir=base) as scratch:
+                root = Path(scratch).resolve()
+                run_hook(context, name, hook, root)
+                for file in hook["outputs"]:
+                    destination = package / "res" / "almond" / name / file
+                    if destination.exists():
+                        raise ConanException(f"Conan hook {name!r} conflicts with {file!r}")
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(root / file, destination)
+
+    def package_info(self):
+        for name, row in SPEC["components"].items():
+            component = self.cpp_info.components[name]
+            component.set_property("cmake_target_name", self.name + "::" + name)
+            if row["runtime_libraries"]:
+                component.set_property("almond_runtime_libraries", row["runtime_libraries"])
+            for field in ("libs", "system_libs", "defines", "requires", "includedirs", "bindirs"):
+                setattr(component, field, row[field])

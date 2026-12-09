@@ -1,0 +1,43 @@
+name: Rust CLI
+
+on:
+  pull_request:
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/almond-cli/**', 'conan/almond-build/**', 'resources/**', 'tests/qualification/**', '.github/**']
+  push:
+    paths: ['Cargo.toml', 'Cargo.lock', 'crates/almond-cli/**', 'conan/almond-build/**', 'resources/**', 'tests/qualification/**', '.github/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Windows x64 MSVC ABI / Rust ${{ matrix.rust }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ['1.89.0', stable]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install ${{ matrix.rust }}-x86_64-pc-windows-msvc --profile minimal
+      - name: Test CLI and process lifecycle
+        run: cargo +${{ matrix.rust }}-x86_64-pc-windows-msvc test --locked
+      - name: Check formatting and Clippy
+        if: matrix.rust == 'stable'
+        run: |
+          rustup component add --toolchain stable-x86_64-pc-windows-msvc rustfmt clippy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable-x86_64-pc-windows-msvc fmt --all -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable-x86_64-pc-windows-msvc clippy --locked --all-targets -- -D warnings
+      - name: Verify the Cargo package
+        if: matrix.rust == 'stable'
+        run: cargo +stable-x86_64-pc-windows-msvc package --locked

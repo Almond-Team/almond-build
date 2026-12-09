@@ -1,0 +1,289 @@
+{
+  "version": "almond 0.4.0",
+  "source_commit": "407c863",
+  "backend": "xmake",
+  "argument_error_exit": 2,
+  "help_sha256": "be12c889c79482d5953be2fa4b67ba2708f069bbdfaf2fa3049f6b4382d25419",
+  "commands": [
+    "almond",
+    "almond env",
+    "almond env doctor",
+    "almond env tools",
+    "almond env setup",
+    "almond project",
+    "almond project init",
+    "almond project adopt",
+    "almond project generate",
+    "almond project add-ignore",
+    "almond project feature",
+    "almond project feature status",
+    "almond project feature enable",
+    "almond project info",
+    "almond project profile",
+    "almond project profile list",
+    "almond project profile show",
+    "almond project profile add",
+    "almond project profile default",
+    "almond deps",
+    "almond deps list",
+    "almond deps graph",
+    "almond deps check",
+    "almond deps sync",
+    "almond deps lock",
+    "almond deps lock create",
+    "almond deps lock check",
+    "almond deps lock apply",
+    "almond deps remote",
+    "almond deps remote list",
+    "almond deps remote add",
+    "almond deps remote login",
+    "almond deps add",
+    "almond deps remove",
+    "almond deps update",
+    "almond deps options",
+    "almond deps options show",
+    "almond deps options set",
+    "almond deps vendor",
+    "almond deps vendor list",
+    "almond deps vendor sync",
+    "almond deps vendor update",
+    "almond deps vendor add",
+    "almond deps catalog",
+    "almond deps catalog show",
+    "almond deps bzlmod",
+    "almond deps bzlmod check",
+    "almond deps bzlmod update",
+    "almond deps bzlmod apply",
+    "almond deps editable",
+    "almond deps editable sync",
+    "almond deps editable enable",
+    "almond deps editable disable",
+    "almond deps editable status",
+    "almond deps editable add",
+    "almond deps editable update",
+    "almond build",
+    "almond build project",
+    "almond build configure",
+    "almond build targets",
+    "almond build run",
+    "almond build install",
+    "almond build clean",
+    "almond compile",
+    "almond compile project",
+    "almond compile database",
+    "almond compile trace",
+    "almond compile shaders",
+    "almond compile cache",
+    "almond ide",
+    "almond ide generate",
+    "almond ide open",
+    "almond ide run",
+    "almond ide debug",
+    "almond test",
+    "almond test list",
+    "almond test run",
+    "almond test sanitize",
+    "almond test fuzz",
+    "almond test coverage",
+    "almond test coverage run",
+    "almond test coverage report",
+    "almond quality",
+    "almond quality format",
+    "almond quality lint",
+    "almond quality analyze",
+    "almond quality docs",
+    "almond perf",
+    "almond perf bench",
+    "almond perf bench run",
+    "almond perf bench baseline",
+    "almond perf bench report",
+    "almond perf bench prepare-report",
+    "almond perf bench prepare",
+    "almond perf bench probe",
+    "almond perf bench publish",
+    "almond perf profile",
+    "almond perf profile capture",
+    "almond perf profile report",
+    "almond perf optimize",
+    "almond inspect",
+    "almond inspect binary",
+    "almond inspect symbols",
+    "almond inspect ir",
+    "almond package",
+    "almond package create",
+    "almond package verify",
+    "almond package bundle",
+    "almond package sbom",
+    "almond package replay",
+    "almond package cache",
+    "almond package cache export",
+    "almond package cache import",
+    "almond tool",
+    "almond tool list",
+    "almond tool run",
+    "almond qualify",
+    "almond qualify list",
+    "almond qualify show",
+    "almond qualify run",
+    "almond qualify report"
+  ],
+  "managed": {
+    "project_info_fields": [
+      "backend",
+      "cppstd",
+      "default_profile",
+      "ide_names",
+      "kind",
+      "lockfiles",
+      "managed_requirements",
+      "manifest",
+      "name",
+      "profiles",
+      "root"
+    ],
+    "profiles": {
+      "default": "debug",
+      "profiles": {
+        "debug": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "debug",
+          "runtime": null
+        },
+        "release-debug-info": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "release-debug-info",
+          "runtime": null
+        },
+        "release": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "release",
+          "runtime": null
+        }
+      }
+    },
+    "lock_sha256": {
+      "conan.lock": "c00afbacb01934a51c8c55d5a23632b85550f791e9298c63f1ea8dc3dfbc61d8"
+    },
+    "project_guids": {
+      "managed": "{FB4D0D95-D3F3-4E44-BA3A-1DA17AC57BF2}",
+      "managed-smoke": "{33C2BE03-E217-4983-A0C4-5F168B4004F8}"
+    },
+    "elapsed_seconds": {
+      "init": 3.375,
+      "add": 4.469,
+      "bind-smoke": 4.558,
+      "info": 0.163,
+      "profiles": 0.16,
+      "solution-cold": 19.515,
+      "solution-warm": 15.273,
+      "solution-unchanged": 15.161,
+      "build-debug": 5.382,
+      "run-debug": 6.713,
+      "build-release": 4.882,
+      "run-release": 6.162,
+      "build-secondary": 4.86
+    },
+    "solution_phases_seconds": {
+      "cold": {
+        "conan_preparation": 3.69,
+        "xmake_configure": 8.81,
+        "native_solution_fragment": 6.253,
+        "publish": 0.005
+      },
+      "warm": {
+        "conan_preparation": 3.701,
+        "xmake_configure": 4.896,
+        "native_solution_fragment": 5.91,
+        "publish": 0.005
+      },
+      "unchanged": {
+        "conan_preparation": 3.603,
+        "xmake_configure": 4.923,
+        "native_solution_fragment": 5.89,
+        "publish": 0.006
+      }
+    }
+  },
+  "native": {
+    "project_info_fields": [
+      "backend",
+      "cppstd",
+      "default_profile",
+      "ide_names",
+      "kind",
+      "lockfiles",
+      "managed_requirements",
+      "manifest",
+      "name",
+      "profiles",
+      "root"
+    ],
+    "profiles": {
+      "default": "debug",
+      "profiles": {
+        "debug": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "debug",
+          "runtime": null
+        },
+        "release-debug-info": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "release-debug-info",
+          "runtime": null
+        },
+        "release": {
+          "compiler": "msvc",
+          "cppstd": 20,
+          "mode": "release",
+          "runtime": null
+        }
+      }
+    },
+    "lock_sha256": {
+      "conan.lock": "5339335c86d6f07ab386febdd3a0550241e1a8d030352a07aa9d034a2376b489"
+    },
+    "project_guids": {
+      "native": "{8A9DDA24-3B72-4D16-8D0F-D08A64839998}",
+      "migration-probe": "{F9A40CC0-9127-409A-9B3F-0165D0339558}"
+    },
+    "elapsed_seconds": {
+      "init": 3.57,
+      "add": 4.324,
+      "info": 0.16,
+      "profiles": 0.167,
+      "solution-cold": 18.26,
+      "solution-warm": 14.548,
+      "solution-unchanged": 13.803,
+      "build-debug": 5.302,
+      "run-debug": 5.832,
+      "build-release": 4.49,
+      "run-release": 6.176,
+      "build-secondary": 4.418
+    },
+    "solution_phases_seconds": {
+      "cold": {
+        "conan_preparation": 3.101,
+        "xmake_configure": 9.043,
+        "native_solution_fragment": 5.336,
+        "publish": 0.008
+      },
+      "warm": {
+        "conan_preparation": 3.346,
+        "xmake_configure": 4.89,
+        "native_solution_fragment": 5.503,
+        "publish": 0.006
+      },
+      "unchanged": {
+        "conan_preparation": 3.157,
+        "xmake_configure": 4.582,
+        "native_solution_fragment": 5.212,
+        "publish": 0.006
+      }
+    }
+  }
+}

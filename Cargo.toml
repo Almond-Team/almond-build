@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "almond-build-cli"
+version = "1.0.0-rc.1"
+edition = "2024"
+rust-version = "1.89"
+license-file = "LICENSE"
+description = "Almond Build command-line interface"
+repository = "https://github.com/Almond-Team/almond-build"
+publish = false
+autotests = false
+include = [
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/LICENSES/**",
+    "/NOTICE",
+    "/crates/almond-cli/**",
+    "/conan/almond-build/**",
+    "/examples/qualification/builtin-bazel/rules_cc-*.patch",
+    "/examples/qualification/managed-almond-math/almond.toml",
+    "/resources/config/windows-tools.json",
+    "/resources/config/dependency-catalog.json",
+    "/resources/luals/**",
+    "/resources/quality/**",
+    "/resources/templates/**",
+    "/tests/qualification/fixtures/cli-migration/**/almond.lua",
+]
+
+[[bin]]
+name = "almond"
+path = "crates/almond-cli/src/main.rs"
+
+[[test]]
+name = "backend_adapter"
+path = "crates/almond-cli/tests/backend_adapter.rs"
+harness = false
+
+[[test]]
+name = "lua_cli"
+path = "crates/almond-cli/tests/lua_cli.rs"
+
+[dependencies]
+blake3 = "1.8"
+clap = { version = "4.6", features = ["derive"] }
+ctrlc = { version = "3.5", features = ["termination"] }
+dunce = "1"
+full_moon = { version = "=3.0.0", default-features = false, features = ["lua54"] }
+globset = "0.4"
+jsonc-parser = { version = "0.34", features = ["cst"] }
+mlua = { version = "0.12.3", features = ["lua54", "vendored", "serde"] }
+pathdiff = "0.2"
+process-wrap = { version = "10.0.1", default-features = false, features = ["std", "job-object", "process-group", "creation-flags"] }
+quick-xml = "0.42"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.11", default-features = false }
+tempfile = "3"
+thiserror = "2"
+toml = "1.1"
+toml_edit = "0.25"
+walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = ["Win32_System_Threading", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
+windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp"] }
+
+[target.'cfg(not(windows))'.dependencies]
+notify = "8.2.0"

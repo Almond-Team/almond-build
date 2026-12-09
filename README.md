@@ -90,6 +90,8 @@ almond ide generate rider --solution-dir .
 
 `almond <группа> <команда> --help` показывает синтаксис выбранной команды. [Все команды и флаги](docs/reference/cli.md) · [Пошаговое руководство по CLI](docs/guides/cli.md)
 
+Rust CLI и манифест `almond.lua` проходят отдельную квалификацию. Руководство описывает сборку из Cargo, совместимость с TOML и проверку обоих форматов solution. [Перенос CLI на Rust и Lua](docs/development/rust-cli-migration.md)
+
 ### Extensions
 
 Настройки, общие для команды, задавайте в `almond.toml`. Машинные пути и локальные параметры исполнения можно переопределить в соседнем `almond.local.toml`. Здесь Xmake получит локальный лимит компиляции и отдельный корень выходов.

@@ -87,7 +87,7 @@ def almond_targets(package, extensions = {}):
         cxxopts = target["cxxflags"]
         visibility = ["//visibility:public"]
 
-        if kind in ["executable", "test"]:
+        if kind in ["executable", "test", "benchmark"]:
             rule = cc_test if kind == "test" else cc_binary
             rule(
                 name = name,

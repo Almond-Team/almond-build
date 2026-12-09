@@ -1,8 +1,8 @@
-name: Publish Almond Build CLI
+name: Publish legacy Almond Python CLI
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v0.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -38,9 +38,14 @@ jobs:
           architecture: x64
       - name: Check release tag
         run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v0\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$') {
+              throw 'This workflow only publishes legacy v0.x Python CLI releases.'
+          }
           $version = python -c "import tomllib; from pathlib import Path; print(tomllib.loads(Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:RELEASE_TAG -cne "v$version") {
+          $expected = $version -creplace '-rc\.([0-9]+)$', 'rc$1'
+          $requested = $env:RELEASE_TAG.Substring(1) -creplace '-rc\.([0-9]+)$', 'rc$1'
+          if ($requested -cne $expected) {
               throw "Expected tag v$version from pyproject.toml, got $env:RELEASE_TAG."
           }
       - name: Build wheel
@@ -65,8 +70,9 @@ jobs:
           $reported = & $almond --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = $env:RELEASE_TAG.Substring(1)
-          if ($reported -cne "almond $version") {
-              throw "Expected almond $version, got $reported."
+          $installedVersion = $version -creplace '-rc\.([0-9]+)$', 'rc$1'
+          if ($reported -cne "almond $installedVersion") {
+              throw "Expected almond $installedVersion, got $reported."
           }
           $reported
           & $almond deps catalog show eigen
@@ -107,4 +113,6 @@ jobs:
             echo 'Expected exactly one verified wheel.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${wheels[0]}"
+          flags=()
+          if [[ "$RELEASE_TAG" =~ -rc\.[0-9]+$ ]]; then flags+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}" "${wheels[0]}"

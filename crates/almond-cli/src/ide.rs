@@ -1,0 +1,1150 @@
+mod bazel;
+mod cache;
+#[cfg(windows)]
+mod debug;
+pub(crate) mod diagnostics;
+mod external;
+mod msbuild;
+mod rider;
+mod select;
+mod solution;
+#[cfg(windows)]
+pub mod visual_studio;
+pub mod watch;
+
+use crate::build;
+use crate::conan::{Conan, PreparedConan};
+use crate::model::{Backend, Launch, ProjectSpec, TargetKind};
+use crate::process::Cancellation;
+use crate::project_files::{ItemKind, add_filters, collect_files};
+use crate::settings::{Tool, ToolPaths};
+use crate::storage::{publish, workspace_directory, write_if_changed};
+use crate::xmake::{NativeTarget, Xmake};
+use clap::{Args, Subcommand, ValueEnum};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Export projects and a solution for the selected IDE.
+    Generate(Generate),
+    /// Generate a solution and open it in the chosen IDE.
+    Open {
+        #[command(flatten)]
+        options: Generate,
+        /// Select the IDE executable explicitly, relative to the workspace or absolute.
+        #[arg(long)]
+        executable: Option<PathBuf>,
+    },
+    /// Build and run the named launch saved with a generated solution.
+    Run(SolutionRun),
+    /// Build the named launch and attach the chosen IDE before the program runs.
+    Debug {
+        #[arg(value_enum)]
+        editor: Editor,
+        #[command(flatten)]
+        options: SolutionRun,
+        /// Select the IDE executable explicitly, relative to the workspace or absolute.
+        #[arg(long)]
+        executable: Option<PathBuf>,
+    },
+    /// Regenerate the exported solution using its saved request.
+    Refresh {
+        /// Select a saved request. Defaults to the most recently exported solution.
+        #[arg(long)]
+        request: Option<String>,
+    },
+    /// Refresh a saved solution when workspace files change.
+    Watch {
+        /// Select a saved request. Defaults to the most recently exported solution.
+        #[arg(long)]
+        request: Option<String>,
+    },
+}
+
+#[derive(Args)]
+pub struct SolutionRun {
+    /// An exported .sln or .slnx using --launch, relative to the workspace or absolute.
+    #[arg(long)]
+    solution: PathBuf,
+    /// Use a profile present in the solution. Defaults to its saved or workspace default profile.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Use Conan's local cache.
+    #[arg(long)]
+    offline: bool,
+    /// Let Conan build missing package binaries.
+    #[arg(long)]
+    build_missing: bool,
+}
+
+#[derive(Args, Clone, Deserialize, Serialize)]
+#[command(after_help = "Examples:
+  almond ide generate visual-studio --targets editor assets
+  almond ide generate rider --target-query \"kind=executable,group=Tools/**\"")]
+pub struct Generate {
+    ide: Editor,
+    /// Select a backend enabled in the workspace.
+    #[arg(long)]
+    pub(crate) backend: Option<Backend>,
+    /// Override a declared option for the exported configurations.
+    #[arg(long = "option", value_name = "NAME=VALUE")]
+    #[serde(default)]
+    pub(crate) overrides: Vec<String>,
+    /// Export only this profile. By default all declared profiles are available.
+    #[arg(long)]
+    profile: Option<String>,
+    /// Put the solution in this workspace directory.
+    #[arg(long)]
+    solution_dir: Option<PathBuf>,
+    /// Select the format. Defaults to slnx for Visual Studio and sln for Rider.
+    #[arg(long)]
+    solution_format: Option<Format>,
+    /// Use the local Conan cache.
+    #[arg(long)]
+    pub(crate) offline: bool,
+    /// Let Conan build missing packages before exporting the solution.
+    #[arg(long)]
+    pub(crate) build_missing: bool,
+    /// Also export the compilation database. Uses the selected or default profile.
+    #[arg(long)]
+    database: Option<PathBuf>,
+    /// Apply a named launch to the generated debugger configuration.
+    #[arg(long)]
+    launch: Option<String>,
+    /// Include these exact targets and their dependencies. Defaults to all targets.
+    #[arg(long, num_args = 1.., value_name = "TARGET", conflicts_with = "target_query")]
+    #[serde(default)]
+    targets: Vec<String>,
+    /// Select targets by comma-separated name, kind, or group criteria (key=pattern).
+    #[arg(long, value_name = "QUERY")]
+    #[serde(default)]
+    target_query: Option<String>,
+    #[arg(skip)]
+    #[serde(default)]
+    cli_tools: Box<ToolPaths>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+pub enum Editor {
+    VisualStudio,
+    Rider,
+}
+
+#[derive(Clone)]
+pub struct Debugger {
+    #[cfg(windows)]
+    editor: Editor,
+    #[cfg(windows)]
+    program: PathBuf,
+    #[cfg(windows)]
+    solution: PathBuf,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, ValueEnum)]
+#[serde(rename_all = "kebab-case")]
+enum Format {
+    Sln,
+    Slnx,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Report {
+    solution: PathBuf,
+    profiles: BTreeMap<String, PreparedConan>,
+    changed_outputs: usize,
+    timing_ms: Timing,
+    cache: String,
+    request: String,
+    refresh_project: PathBuf,
+    project_files: BTreeMap<String, PathBuf>,
+    selected_targets: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    compilation_database: Option<PathBuf>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Timing {
+    files: u128,
+    metadata: u128,
+    render_and_publish: u128,
+}
+
+struct Export<'a> {
+    root: &'a Path,
+    name: &'a str,
+    backend: Backend,
+    options: &'a [String],
+    profiles: Vec<&'a str>,
+    profile_labels: BTreeMap<&'a str, &'a str>,
+    cpp_standards: BTreeMap<&'a str, u16>,
+    projects: Vec<Projection<'a>>,
+    items: BTreeSet<PathBuf>,
+    directory: PathBuf,
+    executable: PathBuf,
+    offline: bool,
+    tools: BTreeMap<&'static str, PathBuf>,
+    cli_tools: &'a ToolPaths,
+    launch: Option<&'a Launch>,
+    runtime_directories: BTreeMap<&'a str, Vec<PathBuf>>,
+}
+
+struct Projection<'a> {
+    name: String,
+    kind: TargetKind,
+    dependencies: BTreeSet<String>,
+    path: PathBuf,
+    guid: String,
+    files: BTreeMap<PathBuf, ItemKind>,
+    filters: BTreeSet<PathBuf>,
+    settings: BTreeMap<&'a str, IntelliSense>,
+    artifacts: BTreeMap<&'a str, Artifact>,
+    refresh_request: Option<String>,
+    group: Option<String>,
+    build_override: Option<bool>,
+    external: Option<external::Configurations>,
+}
+
+struct Artifact {
+    output: PathBuf,
+    rundir: PathBuf,
+    environment: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+struct IntelliSense {
+    includes: BTreeSet<String>,
+    defines: BTreeSet<String>,
+}
+
+pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Result<Report> {
+    let cancellation = Cancellation::from_console()?;
+    if let Command::Open {
+        options,
+        executable,
+    } = command
+    {
+        let editor = options.ide;
+        let result = generate(root, project, Command::Generate(options), &cancellation)?;
+        let program = editor_path(
+            root,
+            &project.settings,
+            editor,
+            executable.as_deref(),
+            &cancellation,
+        )?;
+        crate::process::editor_command(&program)
+            .arg(&result.solution)
+            .current_dir(
+                result
+                    .solution
+                    .parent()
+                    .ok_or("solution has no directory")?,
+            )
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        Ok(result)
+    } else {
+        generate(root, project, command, &cancellation)
+    }
+}
+
+fn editor_path(
+    root: &Path,
+    settings: &crate::settings::Settings,
+    editor: Editor,
+    executable: Option<&Path>,
+    cancellation: &Cancellation,
+) -> Result<PathBuf> {
+    if let Some(executable) = executable {
+        return Ok(crate::process::find_executable(
+            root.join(executable).as_os_str(),
+            root,
+        )?);
+    }
+    match editor {
+        Editor::VisualStudio => {
+            let studio = crate::toolchain::visual_studio(root, settings, cancellation)?;
+            Ok(crate::process::find_executable(
+                studio
+                    .installation
+                    .join("Common7/IDE/devenv.exe")
+                    .as_os_str(),
+                root,
+            )?)
+        }
+        Editor::Rider => Ok(
+            crate::process::find_executable(std::ffi::OsStr::new("rider64"), root).or_else(
+                |_| crate::process::find_executable(std::ffi::OsStr::new("rider"), root),
+            )?,
+        ),
+    }
+}
+
+pub fn run(
+    root: &Path,
+    project: &mut ProjectSpec,
+    options: SolutionRun,
+    debug: Option<(Editor, Option<PathBuf>)>,
+) -> Result<serde_json::Value> {
+    let solution = dunce::canonicalize(root.join(options.solution))?;
+    let relative = solution
+        .strip_prefix(root)
+        .map_err(|_| "choose a solution exported in the current workspace")?;
+    let id = request_id(relative)?;
+    let saved = match saved_request(root, Some(id.clone())) {
+        Ok(request) => request,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            let old = blake3::hash(relative.as_os_str().as_encoded_bytes())
+                .to_hex()
+                .to_string();
+            if old == id {
+                return Err(error);
+            }
+            saved_request(root, Some(old))?
+        }
+        Err(error) => return Err(error),
+    };
+    let launch = saved
+        .launch
+        .clone()
+        .ok_or("generate this solution with --launch before running it")?;
+    if let (Some(exported), Some(requested)) = (&saved.profile, &options.profile)
+        && exported != requested
+    {
+        return Err(format!("the solution only exports profile {exported:?}").into());
+    }
+    let profile = options
+        .profile
+        .or_else(|| saved.profile.clone())
+        .unwrap_or_else(|| project.default_profile.clone());
+    project.settings.cli = project
+        .settings
+        .cli
+        .fallback(saved.cli_tools.as_ref().clone());
+    let mut build = build::Options::from_ide(
+        &saved,
+        profile,
+        launch,
+        options.offline,
+        options.build_missing,
+    );
+    if let Some((editor, executable)) = debug {
+        #[cfg(not(windows))]
+        {
+            let _ = (editor, executable);
+            return Err("native IDE attachment requires Windows".into());
+        }
+        #[cfg(windows)]
+        {
+            let cancellation = Cancellation::default();
+            let program = editor_path(
+                root,
+                &project.settings,
+                editor,
+                executable.as_deref(),
+                &cancellation,
+            )?;
+            build.debugger = Some(Debugger {
+                editor,
+                program,
+                solution: solution.clone(),
+            });
+        }
+    }
+    let result = build::execute(root, project, build::Command::Run(build))?;
+    Ok(serde_json::json!({"solution": solution, "launch": result}))
+}
+
+fn saved_request(root: &Path, request: Option<String>) -> Result<Generate> {
+    let requests = root.join("build/rider/almond/requests");
+    let latest = requests.join("latest");
+    let id = match request {
+        Some(id) => id,
+        None => read_saved(root, &latest).map_err(|error| {
+            format!(
+                "there is no saved solution request at {}: {error}",
+                latest.display()
+            )
+        })?,
+    };
+    let id = id.trim();
+    if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("invalid solution request identifier".into());
+    }
+    Ok(serde_json::from_slice(
+        read_saved(root, &requests.join(format!("{id}.json")))?.as_bytes(),
+    )?)
+}
+
+fn generate(
+    root: &Path,
+    project: &mut ProjectSpec,
+    command: Command,
+    cancellation: &Cancellation,
+) -> Result<Report> {
+    let _lock = build::workspace_lock(root, cancellation)?;
+    let requests = workspace_directory(root, Path::new("build/rider/almond/requests"))?;
+    let latest = requests.join("latest");
+    let mut options = match command {
+        Command::Generate(options) => options,
+        Command::Refresh { request } => saved_request(root, request)?,
+        Command::Watch { .. } | Command::Open { .. } | Command::Run(_) | Command::Debug { .. } => {
+            unreachable!("workspace operation runs before single exports")
+        }
+    };
+    if let Some(backend) = options.backend {
+        if !project.backends.contains(&backend) {
+            return Err("the requested backend is not enabled for this workspace".into());
+        }
+        project.backend = backend;
+    }
+    options.backend = Some(project.backend);
+    project.cli_options = project.parse_options(&options.overrides)?;
+    let generated = root.join(match project.backend {
+        Backend::Xmake => "build/rider/xmake/almond",
+        Backend::Bazel => "build/rider/bazel/almond",
+    });
+    *options.cli_tools = project
+        .settings
+        .cli
+        .fallback(std::mem::take(&mut *options.cli_tools));
+    project.settings.cli = options.cli_tools.as_ref().clone();
+    let configured_directory = project
+        .settings
+        .local
+        .ide
+        .solution_dir
+        .as_deref()
+        .or_else(|| project.solution_directory.as_deref().map(Path::new));
+    let directory = dunce::canonicalize(workspace_directory(
+        root,
+        options
+            .solution_dir
+            .as_deref()
+            .or(configured_directory)
+            .unwrap_or(&generated),
+    )?)?;
+    options.solution_dir = Some(directory.strip_prefix(root)?.to_owned());
+    let solution_format = options.solution_format.unwrap_or(match options.ide {
+        Editor::VisualStudio => Format::Slnx,
+        Editor::Rider => Format::Sln,
+    });
+    options.solution_format = Some(solution_format);
+    let extension = match solution_format {
+        Format::Sln => "sln",
+        Format::Slnx => "slnx",
+    };
+    let solution = directory.join(format!("{}.{extension}", project.name));
+    let request = request_id(solution.strip_prefix(root)?)?;
+    let profiles = if let Some(name) = options.profile.as_deref() {
+        vec![project.profile(Some(name))?.0]
+    } else {
+        project.profiles.keys().map(String::as_str).collect()
+    };
+    let selector = select::Selection::parse(&options.targets, options.target_query.as_deref())?;
+    let response_path = requests.join(format!("{request}.receipt.json"));
+    let cache_started = Instant::now();
+    let input_key = cache::key(root, project, &options, &profiles)?;
+    let pending_key = if input_key.is_none() && !project.native {
+        Some(watch::fingerprint(root, project, &options, false)?)
+    } else {
+        None
+    };
+    if let Some(key) = &input_key
+        && let Some(mut report) = cache::load(root, &response_path, key)?
+    {
+        write_if_changed(&latest, request.as_bytes())?;
+        report.timing_ms.files = cache_started.elapsed().as_millis();
+        return Ok(report);
+    }
+    let view = serde_json::to_vec(&(
+        &options.profile,
+        &options.launch,
+        options.offline,
+        &options.cli_tools,
+        &options.overrides,
+    ))?;
+    let project_directory = generated
+        .join("views")
+        .join(blake3::hash(&view).to_hex().as_str());
+    let start = Instant::now();
+    let mut projects = project
+        .targets
+        .iter()
+        .map(|(name, target)| -> Result<_> {
+            Ok(Projection {
+                name: name.clone(),
+                kind: target.kind.ok_or("unvalidated target")?,
+                dependencies: BTreeSet::new(),
+                files: BTreeMap::new(),
+                filters: BTreeSet::new(),
+                settings: BTreeMap::new(),
+                artifacts: BTreeMap::new(),
+                refresh_request: None,
+                group: target.ide_group.clone(),
+                build_override: target.ide_build,
+                external: None,
+                path: project_directory
+                    .join(format!("target-{name}"))
+                    .join(format!("{name}.vcxproj")),
+                guid: project
+                    .project_guids
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| identifier(&[project.name.as_str(), name])),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut files_ms = start.elapsed().as_millis();
+    let start = Instant::now();
+    let mut preparations = BTreeMap::new();
+    let mut runtime_directories: BTreeMap<&str, Vec<PathBuf>> = BTreeMap::new();
+    let mut cpp_standards = BTreeMap::new();
+    let mut compilation_database = None;
+    let mut generated_bazel_headers = bazel::GeneratedHeaders::new();
+    let database_profile = options
+        .profile
+        .as_deref()
+        .unwrap_or(&project.default_profile);
+    let mut tools = BTreeMap::new();
+    if project.backend == Backend::Xmake {
+        let xmake = project
+            .settings
+            .tool(Tool::Xmake, root)
+            .expect("Xmake default")
+            .value;
+        tools.insert(
+            "ALMOND_XMAKE_PATH",
+            crate::process::find_executable(xmake.as_os_str(), root)?,
+        );
+    }
+    if let Some(path) = project.settings.tool(Tool::VisualStudio, root) {
+        tools.insert("ALMOND_VS_ROOT", path.value);
+    }
+    for &profile in &profiles {
+        let resolved = project.resolve(Some(profile), project.backend, &BTreeMap::new())?;
+        cpp_standards.insert(profile, resolved.configuration.cppstd);
+        if project.backend == Backend::Bazel && !project.native {
+            crate::bazel::managed::validate(&resolved)?;
+        }
+        resolved.configuration.windows_x64()?;
+        let stage = build::stage_for(root, project, profile)?;
+        workspace_directory(root, &stage)?;
+        let conan = Conan::new(
+            root,
+            &stage,
+            options.offline,
+            &project.settings,
+            cancellation,
+        )?;
+        tools.extend(
+            conan
+                .ide_paths()
+                .map(|(name, path)| (name, path.to_owned())),
+        );
+        let (graph, mut preparation, clang) =
+            conan.prepare(project, profile, options.build_missing)?;
+        runtime_directories.insert(
+            profile,
+            graph.runtime_directories().map(Path::to_owned).collect(),
+        );
+        if let Some(clang) = &clang {
+            tools.insert("ALMOND_CLANG_CL_PATH", clang.driver.clone());
+        }
+        let requested_database = options
+            .database
+            .as_ref()
+            .filter(|_| profile == database_profile);
+        if project.backend == Backend::Bazel {
+            let mut runner = crate::bazel::Bazel::new(
+                root,
+                &stage,
+                &project.settings,
+                resolved.configuration,
+                options.offline,
+                cancellation,
+            )?;
+            let candidate = if project.native {
+                runner.set_packages(&preparation, &graph)?;
+                None
+            } else {
+                Some(crate::bazel::managed::stage(
+                    root,
+                    &stage,
+                    project,
+                    &resolved,
+                    &graph,
+                    &mut runner,
+                )?)
+            };
+            tools.extend(
+                runner
+                    .ide_paths()
+                    .map(|(key, value)| (key, value.to_owned())),
+            );
+            let report = bazel::collect(
+                root,
+                project,
+                &resolved,
+                &runner,
+                &project_directory,
+                &mut projects,
+                requested_database.is_some(),
+            )?;
+            // VC++ project items are shared across configurations. Use the same
+            // preferred profile as the compilation database for each Bazel output.
+            for (name, headers) in report.generated_headers {
+                let selected = generated_bazel_headers.entry(name).or_default();
+                if profile == database_profile {
+                    selected.extend(headers);
+                } else {
+                    for (short_path, paths) in headers {
+                        selected.entry(short_path).or_insert(paths);
+                    }
+                }
+            }
+            runtime_directories
+                .entry(profile)
+                .or_default()
+                .extend(report.runtime);
+            if let Some(requested) = requested_database {
+                let destination = build::database_path(root, &root.join(requested))?;
+                let bytes = serde_json::to_vec_pretty(&report.compile)?;
+                publish(
+                    root,
+                    &stage.join("database-inventory.json"),
+                    BTreeMap::from([(destination.clone(), bytes)]),
+                )?;
+                compilation_database = Some(destination);
+            }
+            if let Some(candidate) = candidate {
+                candidate.commit(&runner, project, &resolved, &mut preparation)?;
+            }
+            preparations.insert(profile.to_owned(), preparation);
+            continue;
+        }
+        {
+            let xmake = Xmake::new(
+                root,
+                &stage,
+                preparation.metadata.as_deref(),
+                clang.as_ref(),
+                &project.settings,
+                cancellation,
+            )?;
+            xmake.prepare(project, &resolved, &graph, &mut preparation, Vec::new())?;
+            if project.native {
+                for native in xmake.targets()? {
+                    add_native(
+                        root,
+                        &project_directory,
+                        project,
+                        &mut projects,
+                        profile,
+                        native,
+                    )?;
+                }
+            }
+            if let Some(requested) = requested_database {
+                compilation_database = Some(build::save_database(
+                    root,
+                    &stage,
+                    &root.join(requested),
+                    &xmake,
+                )?);
+            }
+        }
+        for projection in &mut projects {
+            if project.native {
+                continue;
+            }
+            let Some(selected) = resolved.targets.get(&projection.name) else {
+                continue;
+            };
+            let files_started = Instant::now();
+            let (files, filters) = collect_files(root, selected)?;
+            projection.files.extend(files);
+            projection.filters.extend(filters);
+            files_ms += files_started.elapsed().as_millis();
+            projection
+                .dependencies
+                .extend(selected.fields.edges().cloned());
+            let mut settings = IntelliSense::default();
+            for (id, extension) in resolved.extensions.iter().filter(|(_, row)| {
+                row.backend == crate::model::ExtensionBackend::Xmake
+                    && row.targets.contains(&projection.name)
+            }) {
+                let directory =
+                    crate::xmake::extension_directory(&stage, selected.name(&projection.name), id);
+                settings.includes.insert(path_text(&directory)?.to_owned());
+                for file in &extension.outputs {
+                    let path = directory.join(file);
+                    let relative = path.strip_prefix(root)?;
+                    add_filters(
+                        &mut projection.filters,
+                        relative.parent().unwrap_or(Path::new("")),
+                    );
+                    projection.files.insert(
+                        relative.to_owned(),
+                        crate::project_files::generated_kind(relative),
+                    );
+                }
+            }
+            let mut visit = vec![(projection.name.as_str(), true)];
+            let mut seen = BTreeSet::new();
+            while let Some((name, primary)) = visit.pop() {
+                if !seen.insert(name) {
+                    continue;
+                }
+                let target = &resolved.targets[name].fields;
+                let inherited = target
+                    .public_deps
+                    .iter()
+                    .chain(primary.then_some(&target.deps).into_iter().flatten());
+                visit.extend(inherited.map(|dependency| (dependency.as_str(), false)));
+                let includes = target.public_includes.iter().chain(
+                    primary
+                        .then_some(&target.private_includes)
+                        .into_iter()
+                        .flatten(),
+                );
+                for include in includes {
+                    settings
+                        .includes
+                        .insert(path_text(&root.join(include))?.to_owned());
+                }
+                if primary {
+                    settings
+                        .includes
+                        .extend(target.external_includes.iter().cloned());
+                    settings
+                        .defines
+                        .extend(target.private_defines.iter().cloned());
+                }
+                settings
+                    .defines
+                    .extend(target.public_defines.iter().cloned());
+                for row in &resolved.dependencies.host {
+                    let (package, _) = row
+                        .reference
+                        .split_once('/')
+                        .ok_or("invalid Conan reference")?;
+                    for binding in row.bindings.iter().filter(|binding| {
+                        binding.target == name
+                            && (primary
+                                || matches!(binding.visibility, crate::model::Visibility::Public))
+                    }) {
+                        for usage in graph.usage(package, binding)? {
+                            settings
+                                .includes
+                                .extend(usage.includedirs.iter().flatten().cloned());
+                            settings
+                                .defines
+                                .extend(usage.defines.iter().flatten().cloned());
+                        }
+                    }
+                }
+            }
+            projection.settings.insert(profile, settings);
+            if let Some(extension) = selected.kind.and_then(artifact_extension) {
+                projection.artifacts.insert(
+                    profile,
+                    Artifact {
+                        output: crate::xmake::artifacts(root, &stage, &project.settings)
+                            .join("bin")
+                            .join(format!("{}.{extension}", selected.name(&projection.name))),
+                        rundir: root.to_owned(),
+                        environment: BTreeMap::new(),
+                    },
+                );
+            }
+        }
+        preparations.insert(profile.to_owned(), preparation);
+    }
+    for row in &mut projects {
+        if let Some(headers) = generated_bazel_headers.remove(&row.name) {
+            row.files.extend(
+                headers
+                    .into_values()
+                    .flatten()
+                    .map(|path| (path, ItemKind::Header)),
+            );
+        }
+    }
+    projects.retain(|row| !row.settings.is_empty());
+    let selected_targets = selector.apply(&mut projects)?;
+    for (name, entry) in &project.ide_projects {
+        let projection = external::project(root, name, entry, &profiles)?;
+        if projects.iter().any(|existing| {
+            existing.name.eq_ignore_ascii_case(name)
+                || existing.guid == projection.guid
+                || existing.path == projection.path
+        }) {
+            return Err(format!("duplicate solution project {name:?}").into());
+        }
+        projects.push(projection);
+    }
+    projects.sort_by(|left, right| left.name.cmp(&right.name));
+    let launch = options
+        .launch
+        .as_deref()
+        .map(|name| {
+            project
+                .launches
+                .get(name)
+                .ok_or_else(|| format!("unknown launch {name:?}"))
+        })
+        .transpose()?;
+    if let Some(launch) = launch
+        && !projects
+            .iter()
+            .any(|row| row.name == launch.target && row.extension() == Some("exe"))
+    {
+        return Err(format!(
+            "launch target {:?} is unavailable in this solution",
+            launch.target
+        )
+        .into());
+    }
+    let refresh_guid = identifier(&[project.name.as_str(), "refresh", &request]);
+    let refresh_project = generated
+        .join("refresh")
+        .join(refresh_guid.trim_matches(['{', '}']))
+        .join("Refresh Solution.vcxproj");
+    projects.push(Projection {
+        name: "Refresh Solution".into(),
+        kind: TargetKind::HeaderOnly,
+        dependencies: BTreeSet::new(),
+        path: refresh_project.clone(),
+        guid: refresh_guid,
+        files: BTreeMap::new(),
+        filters: BTreeSet::new(),
+        settings: profiles
+            .iter()
+            .map(|&profile| (profile, IntelliSense::default()))
+            .collect(),
+        artifacts: BTreeMap::new(),
+        refresh_request: Some(request.clone()),
+        group: None,
+        build_override: None,
+        external: None,
+    });
+    let metadata_ms = start.elapsed().as_millis().saturating_sub(files_ms);
+    let start = Instant::now();
+    let mut items: BTreeSet<_> = project
+        .solution_items
+        .iter()
+        .map(|path| root.join(path))
+        .collect();
+    items.insert(root.join("almond.lua"));
+    if let Some(path) = &project.dependency_file {
+        items.insert(root.join(path));
+    }
+    let model = Export {
+        root,
+        name: &project.name,
+        backend: project.backend,
+        options: &options.overrides,
+        profile_labels: profiles
+            .iter()
+            .map(|&name| {
+                (
+                    name,
+                    project.profiles[name]
+                        .options
+                        .ide_name
+                        .as_deref()
+                        .unwrap_or(name),
+                )
+            })
+            .collect(),
+        profiles,
+        cpp_standards,
+        projects,
+        items,
+        directory,
+        executable: std::env::current_exe()?,
+        offline: options.offline,
+        tools,
+        cli_tools: &options.cli_tools,
+        launch,
+        runtime_directories,
+    };
+    let mut outputs = BTreeMap::new();
+    for projection in &model.projects {
+        if projection.external.is_some() {
+            continue;
+        }
+        let project_file = msbuild::project(&model, projection)?;
+        outputs.insert(projection.path.clone(), project_file);
+        let mut filters = projection.path.as_os_str().to_os_string();
+        filters.push(".filters");
+        outputs.insert(
+            PathBuf::from(filters),
+            msbuild::filters(&model, projection)?,
+        );
+        for (suffix, contents) in [
+            (".almond.props", msbuild::properties(&model, projection)?),
+            (".almond.targets", msbuild::targets()?),
+        ] {
+            let mut path = projection.path.as_os_str().to_os_string();
+            path.push(suffix);
+            outputs.insert(PathBuf::from(path), contents);
+        }
+    }
+    if matches!(options.ide, Editor::Rider) {
+        rider::launches(&model, options.launch.as_deref(), extension, &mut outputs)?;
+    }
+    let contents = match solution_format {
+        Format::Sln => solution::sln(&model)?.into_bytes(),
+        Format::Slnx => solution::slnx(&model)?,
+    };
+    outputs.insert(solution.clone(), contents);
+    outputs.insert(
+        requests.join(format!("{request}.json")),
+        serde_json::to_vec_pretty(&options)?,
+    );
+    let mut verified_outputs = (!project.native).then(|| cache::outputs(&outputs));
+    if let Some((verified, database)) = verified_outputs.as_mut().zip(compilation_database.as_ref())
+        && let Some(digest) = crate::storage::current_hash(database)?
+    {
+        verified.insert(database.clone(), digest);
+    }
+    let changed_outputs = publish(root, &generated.join("inventory.json"), outputs)?;
+    write_if_changed(&latest, request.as_bytes())?;
+    let report = Report {
+        solution,
+        profiles: preparations,
+        changed_outputs,
+        request,
+        refresh_project,
+        project_files: model
+            .projects
+            .into_iter()
+            .map(|row| (row.name, row.path))
+            .collect(),
+        selected_targets,
+        compilation_database,
+        cache: if project.native {
+            "native-metadata"
+        } else {
+            "prepared"
+        }
+        .into(),
+        timing_ms: Timing {
+            files: files_ms,
+            metadata: metadata_ms,
+            render_and_publish: start.elapsed().as_millis(),
+        },
+    };
+    if let Some(verified) = verified_outputs {
+        let mut active = crate::manifest::read(root)?;
+        active.backend = project.backend;
+        active.settings.cli = project.settings.cli.clone();
+        active.cli_options = project.cli_options.clone();
+        if let Some(key) = cache::key(root, &active, &options, &model.profiles)? {
+            let unchanged = match &input_key {
+                Some(decided) => decided == &key,
+                None => pending_key == Some(watch::fingerprint(root, &active, &options, false)?),
+            };
+            if unchanged {
+                cache::save(&response_path, key, verified, &report)?;
+            }
+        }
+    }
+    Ok(report)
+}
+
+fn add_native<'a>(
+    root: &Path,
+    generated: &Path,
+    project: &ProjectSpec,
+    projections: &mut Vec<Projection<'a>>,
+    profile: &'a str,
+    native: NativeTarget,
+) -> Result<()> {
+    if native.name.starts_with('-') || native.name.contains(['"', '!', '%', '\r', '\n', '\t']) {
+        return Err(format!(
+            "native target name cannot be represented in the IDE: {:?}",
+            native.name
+        )
+        .into());
+    }
+    let index = if let Some(index) = projections.iter().position(|row| row.name == native.name) {
+        index
+    } else {
+        let guid = project
+            .project_guids
+            .get(&native.name)
+            .cloned()
+            .unwrap_or_else(|| identifier(&[&project.name, &native.name]));
+        let kind = match native.kind.as_str() {
+            "binary" => TargetKind::Executable,
+            "static" | "object" => TargetKind::Static,
+            "shared" => TargetKind::Shared,
+            _ => TargetKind::HeaderOnly,
+        };
+        projections.push(Projection {
+            name: native.name.clone(),
+            kind,
+            dependencies: BTreeSet::new(),
+            path: generated
+                .join("native")
+                .join(format!("target-{guid}.vcxproj")),
+            guid,
+            files: BTreeMap::new(),
+            filters: BTreeSet::new(),
+            settings: BTreeMap::new(),
+            artifacts: BTreeMap::new(),
+            refresh_request: None,
+            group: native
+                .group
+                .as_deref()
+                .map(crate::manifest::group_name)
+                .transpose()?,
+            build_override: None,
+            external: None,
+        });
+        projections.len() - 1
+    };
+    let row = &mut projections[index];
+    row.dependencies.extend(native.dependencies);
+    for (files, kind) in [
+        (native.sources, ItemKind::Source),
+        (native.headers, ItemKind::Header),
+    ] {
+        for file in files {
+            let key = file.strip_prefix(root).unwrap_or(&file).to_owned();
+            if key.is_relative() {
+                add_filters(&mut row.filters, key.parent().unwrap_or(Path::new("")));
+            }
+            row.files.insert(key, kind);
+        }
+    }
+    row.settings.insert(
+        profile,
+        IntelliSense {
+            includes: native.includes.into_iter().collect(),
+            defines: native.defines.into_iter().collect(),
+        },
+    );
+    if let Some(output) = native.output {
+        row.artifacts.insert(
+            profile,
+            Artifact {
+                output,
+                rundir: native.rundir.unwrap_or_else(|| root.to_owned()),
+                environment: BTreeMap::new(),
+            },
+        );
+    }
+    Ok(())
+}
+
+fn read_saved(root: &Path, path: &Path) -> std::io::Result<String> {
+    match fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let name = path.file_name().ok_or(error)?;
+            fs::read_to_string(root.join("build/rider/xmake/almond/requests").join(name))
+        }
+        result => result,
+    }
+}
+
+fn request_id(relative: &Path) -> Result<String> {
+    Ok(
+        blake3::hash(path_text(relative)?.replace('\\', "/").as_bytes())
+            .to_hex()
+            .to_string(),
+    )
+}
+
+fn relative(path: &Path, from: &Path) -> Result<String> {
+    let path = pathdiff::diff_paths(path, from)
+        .ok_or_else(|| format!("cannot express a relative path to {}", path.display()))?;
+    Ok(path_text(&path)?.replace('/', "\\"))
+}
+
+fn path_text(path: &Path) -> Result<&str> {
+    path.to_str().ok_or_else(|| {
+        format!(
+            "Visual Studio cannot represent path {} as UTF-8",
+            path.display()
+        )
+        .into()
+    })
+}
+
+fn identifier(parts: &[&str]) -> String {
+    let mut hash = blake3::Hasher::new();
+    for part in parts {
+        hash.update(&(part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    let digest = hash.finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest.as_bytes()[..16]);
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    let mut text = String::new();
+    for (index, byte) in id.iter().enumerate() {
+        if [4, 6, 8, 10].contains(&index) {
+            text.push('-');
+        }
+        text.push_str(&format!("{byte:02X}"));
+    }
+    text
+}
+
+impl Projection<'_> {
+    fn project_profile(&self, profile: &str) -> Result<(&str, bool)> {
+        if let Some(configurations) = &self.external {
+            let matched = configurations.matched.get(profile);
+            return Ok((
+                matched.unwrap_or(&configurations.fallback),
+                matched.is_some(),
+            ));
+        }
+        if let Some((&name, _)) = self.settings.get_key_value(profile) {
+            return Ok((name, true));
+        }
+        Ok((
+            self.settings
+                .keys()
+                .next()
+                .ok_or("target without a profile")?,
+            false,
+        ))
+    }
+
+    fn participates(&self) -> bool {
+        self.build_override
+            .unwrap_or(!matches!(self.kind, TargetKind::HeaderOnly))
+    }
+
+    fn extension(&self) -> Option<&'static str> {
+        artifact_extension(self.kind)
+    }
+}
+
+fn artifact_extension(kind: TargetKind) -> Option<&'static str> {
+    match kind {
+        TargetKind::Executable | TargetKind::Test | TargetKind::Benchmark => Some("exe"),
+        TargetKind::Shared => Some("dll"),
+        TargetKind::Library | TargetKind::Static => Some("lib"),
+        TargetKind::HeaderOnly => None,
+    }
+}
