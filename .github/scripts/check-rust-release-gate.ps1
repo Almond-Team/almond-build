@@ -52,3 +52,6 @@ $data.archive_sha256 = '0' * 64
 $results += Test-Gate 'different-archive' 'release evidence targets a different schema, commit or archive checksum'
 @{commit=$env:SOURCE_SHA; archive_sha256=$env:ARCHIVE_SHA; synthetic_checks=$true; cases=$results} |
     ConvertTo-Json -Depth 6 | Set-Content 'build/rc/out/gate-contract.json' -Encoding utf8
+
+# The Actions PowerShell wrapper propagates $LASTEXITCODE from the last native command.
+exit 0
