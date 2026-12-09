@@ -282,6 +282,7 @@ fn migration_review_is_byte_exact_and_rejects_stale_and_conflicting_inputs() {
     fs::write(&local, local_bytes).unwrap();
     fs::write(&lock, b"reviewed lock").unwrap();
     let original = LEGACY
+        .replace("\r\n", "\n")
         .replace(
             "mode = \"release\"\ncppstd = 23\n\n[profiles.release-shared]",
             "cppstd = 23\n\n[profiles.release-shared]",
@@ -639,8 +640,9 @@ fn env_distinguishes_unset_empty_and_nonempty_values() {
 fn legacy_toml_inspection_matches_the_previous_profile_defaults() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("almond.toml");
-    let source = LEGACY.replace("mode = \"release\"\ncppstd = 23", "cppstd = 23");
-    fs::write(&path, &source).unwrap();
+    let source = LEGACY.replace("\r\n", "\n");
+    let without_release_mode = source.replace("mode = \"release\"\ncppstd = 23", "cppstd = 23");
+    fs::write(&path, &without_release_mode).unwrap();
     let legacy = report(call(temp.path(), &["project", "info"]));
     assert_eq!(legacy["legacy"]["schema"], 1);
     assert_eq!(legacy["legacy"]["target_names"]["math"], "almond-math");
@@ -652,7 +654,7 @@ fn legacy_toml_inspection_matches_the_previous_profile_defaults() {
     );
     assert_eq!(legacy["profiles"]["release"]["mode"], "debug");
 
-    let converted = source.replacen("schema = 1", "schema = 2", 1);
+    let converted = without_release_mode.replacen("schema = 1", "schema = 2", 1);
     fs::write(&path, &converted).unwrap();
     let rejected = call(temp.path(), &["project", "profile", "show", "release"]);
     assert_eq!(rejected.status.code(), Some(1));
@@ -662,7 +664,7 @@ fn legacy_toml_inspection_matches_the_previous_profile_defaults() {
 
     fs::write(
         &path,
-        LEGACY.replacen("schema = 1", "schema = 2", 1).replacen(
+        source.replacen("schema = 1", "schema = 2", 1).replacen(
             "[profiles.release]\nmode = \"release\"",
             "[profiles.release]",
             1,
