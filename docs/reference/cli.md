@@ -2,285 +2,2033 @@
 
 ## Введение
 
-CLI обнаруживает проект по `almond.toml`, подготавливает Windows-тулчейн и Conan-профили, запускает Xmake либо Bazel и экспортирует решения для IDE. Этот справочник описывает синтаксис публичных команд из текущего checkout. Пошаговые сценарии установки, первой сборки и подключения зависимостей приведены в руководствах. [Руководство по CLI](../guides/cli.md) · [Справочник `almond.toml`](almond-toml.md)
+Rust CLI подготавливает инструменты Windows, разрешает Conan-граф, запускает Xmake и Bazel, экспортирует проекты Rider и Visual Studio и проверяет артефакты. Справочник перечисляет публичные команды текущего CLI по их встроенной справке. Описание значений манифеста и пошаговые сценарии находятся в отдельных руководствах. [Справочник Lua](almond-lua.md) · [Руководство по CLI](../guides/cli.md)
 
 ## Синтаксис и общие параметры
 
-```text
-almond [--workspace КАТАЛОГ] ГРУППА КОМАНДА [ФЛАГИ] [-- АРГУМЕНТЫ]
-almond --version
-almond --help
+`almond <группа> <команда> --help` показывает справку на любом уровне без манифеста. В приведённых формах `<VALUE>` означает значение, `[VALUE]` — необязательный аргумент, `...` — возможность указать несколько значений. Глобальные флаги можно указывать до или после группы. У операций с локальными флагами используйте справку конкретной подкоманды.
+
+| Общий параметр | Значение |
+| --- | --- |
+| `-h`, `--help`, `help` | Справка текущей команды, группы или корня. |
+| `-V`, `--version` | Версия CLI. |
+| `--workspace <DIR>` | Каталог начала поиска манифеста. По умолчанию текущий каталог. Для init и adopt также база относительного назначения, для qualify — начало поиска checkout. |
+| `--format <FORMAT>` | `human`, `json`, `ndjson`. Если флаг опущен, выводится исходный JSON результата. |
+| `--color <WHEN>` | `auto` по умолчанию, `always`, `never`. Применяется к human. |
+| `--non-interactive` | Отключает взаимодействие с дочерними инструментами. |
+| `--conan-path`, `--xmake-path`, `--bazel-path`, `--clang-cl-path` | Путь к исполняемому файлу. Для Bazel допускается Bazelisk или закреплённый Bazel. |
+| `--vs-root`, `--conan-home` | Корень установки Visual Studio и каталог кеша Conan соответственно. |
+
+Пути инструментов могут быть абсолютными или относительными от workspace. База остальных путей зависит от операции. Например, `ide generate --solution-dir` разрешается от workspace, а локальный `release describe --artifact` читает переданный файл. `--profile` использует имя профиля из Lua. `--backend` выбирает доступный сборщик. `--offline` применяет локальный кеш на поддерживаемых маршрутах. `--build-missing` разрешает Conan собрать недостающие зависимости. [Приоритет настроек и выходы](almond-lua.md#инструменты-и-локальные-настройки)
+
+### Форматы результатов и коды возврата
+
+| Режим | Успех | Ошибка |
+| --- | --- | --- |
+| Без `--format` | JSON результата в stdout, без оболочки событий | Диагностика в stderr |
+| `human` | Читаемый статус и поля результата в stdout, сообщения о прогрессе в терминальном stderr | Код диагностики и текст в stderr |
+| `json` | Один объект `operation_finished` в stdout | Один объект ошибки в stdout |
+| `ndjson` | Отдельный JSON-объект на каждой строке stdout. Обычно начало и окончание операции, для watch также промежуточные события | Событие ошибки в stdout. Ошибка разбора может возникнуть до стартового события |
+
+Машинное событие имеет `schema_version` (сейчас 1), `event`, `operation`, `task_id` (общий для связанных событий), `target`, `status`, `diagnostic_code`, `diagnostic`, `artifacts` и `result`. Отсутствующая цель и диагностика могут быть `null`. В `artifacts` помещаются найденные пути результата, в `result` — полезная нагрузка или сведения о сбое. ANSI в машинном потоке отсутствует. Вывод дочерних операций сохраняется отдельно, в том числе в путях из отчёта. Для запуска из CI задайте `--non-interactive` явно.
+
+Примеры для пустого каталога:
+
+```powershell
+almond env tools --format json
+almond ide generate invalid-ide --format json
+almond project info --format ndjson
 ```
 
-Угловые скобки в таблицах обозначают значение, квадратные — необязательную часть. `A|B` означает выбор одного значения. Имена команд в таблицах указываются после `almond`. Флаги группы `build` можно использовать при вызове `almond build`. В форме с подкомандой указывайте рабочие флаги после неё.
+Первая команда возвращает `operation_finished` со статусом `ok` и списком закреплённых инструментов. Для второй `diagnostic_code` равен `ALMOND-CLI-ARGUMENT`, код выхода 2. Третья возвращает `operation_started` и `operation_finished` со статусом `failed` и `ALMOND-OPERATION`. Код выхода 1. `--help` и `--version` завершаются кодом 0, в явном машинном формате их текст находится в `result.text`.
 
-| Параметр | Назначение |
+| Код | Смысл |
 | --- | --- |
-| `-h`, `--help` | Показывает справку корня, группы или команды и завершается до выполнения её действия. |
-| `--version` | Показывает версию установленного CLI и завершает работу. |
-| `--workspace <каталог>` | Глобальный флаг перед группой. CLI ищет `almond.toml` вверх от указанного каталога или от текущего каталога. Для `project init` и `project adopt` это база относительного позиционного `<пути>`. Для `qualify` — начальная точка поиска checkout. |
-| `--profile <имя>` | Выбирает идентификатор из `[profiles]`. Обычный источник по умолчанию — `project.default_profile`. Исключения перечислены у команд. |
-| `--backend <xmake\|bazel>` | Выбирает доступный сборщик. По умолчанию берётся `project.backend`. Упаковка управляемого проекта использует `package.backend` по правилам группы `package`. |
-| `--offline` | Для поддерживающей команды использует установленные инструменты и локальные кеши. Conan разрешает требования без remote. Для нативной команды, переданной через `tool run`, действуют также её собственные параметры. |
-| `--remote <имя>` | Выбирает включённый Conan remote из кеша проекта `build/conan-home/`. Приоритет у явного флага, затем `conan.default_remote` из локального или общего TOML. При `--offline` remote не используется. |
-| `--build-missing` | Разрешает Conan собрать отсутствующие бинарники зависимостей в операциях, которые готовят их. |
-| `--target <цель>` | Выбирает управляемую цель по идентификатору или нативную цель по имени Xmake или метке Bazel, где это допускает операция. |
-| `--` | Передаёт остаток строки указанной дочерней программе или вспомогательному сценарию. Например, `almond tool run bazel -- info output_base`. |
-
-Относительные пути, записанные в TOML, отсчитываются от корня проекта. База аргументов CLI зависит от команды. Для `build install --prefix`, `project adopt --manifest`, входного архива Conan, потребителя пакета и явных путей `perf profile capture` используется текущий каталог оболочки. Пути IDE и качества, отсчитываемые от проекта, отмечены ниже. Передавайте путь с пробелами как один аргумент в кавычках. [Приоритет настроек и пути к результатам](almond-toml.md#источники-настроек-инструментов)
+| 0 | Успех, справка или версия. |
+| 1 | Ошибка операции или дочернего процесса. Исходный код дочерней программы доступен в диагностике `ALMOND-PROCESS-EXIT`. |
+| 2 | Ошибка синтаксиса CLI. |
+| 124 | Истёк срок ожидания процесса. |
+| 130 | Отмена процесса. |
 
 ## Команды
 
+- [Проект](#project) · [Среда](#env) · [Инструменты](#tool-и-qualify)
+- [Зависимости](#deps) · [Сборка](#build) · [Компиляция](#compile) · [IDE](#ide)
+- [Тесты](#test) · [Производительность](#perf-и-inspect) · [Инспекция](#inspect) · [Качество](#quality)
+- [Пакеты](#package) · [Квалификация](#qualify) · [Выпуск](#release)
+
 ### env
 
-| Команда | Действие |
-| --- | --- |
-| `env doctor` | Обнаруживает MSVC, clang-cl и SDK, проверяет расположение и совместимость необходимых утилит. |
-| `env tools` | Перечисляет требуемые утилиты и доступные установки без скачивания и обнаружения компилятора. |
-| `env setup` | Проверяет тулчейн и подготавливает недостающие поддерживаемые утилиты. Использует закреплённые версии и контрольные суммы. |
+`tools` выводит закреплённые версии. `doctor` проверяет инструменты для выбранного профиля, `setup` подготавливает инструменты и кеши. Проверяйте поддержку используемого профиля в руководстве Windows. [Подготовка Windows](../guides/windows-setup.md)
 
-Все три команды принимают следующие флаги и могут работать вне проекта. Вне проекта сборщик по умолчанию — Xmake.
+#### `env`
 
-| Флаг | Значение и источник |
-| --- | --- |
-| `--backend <xmake\|bazel>` | Подбирает набор утилит для указанного сборщика. |
-| `--profile <имя>` | Проверяет и выводит идентификатор профиля найденного проекта. |
-| `--manifest <путь>` | Читает заданный JSON-манифест версий вместо поставляемого `windows-tools.json`. Относительный путь задаётся от текущего каталога. |
-| `--cache-dir <путь>` | Каталог кеша инструментов. По умолчанию `build/tools/` в найденном проекте или в начальном каталоге. |
-| `--tool <имя=путь>` | Использует указанный исполняемый файл. Флаг можно повторять. Явный путь имеет приоритет над `tools.<имя>.path`. Имена зависят от выбранного сборщика. |
-| `--offline` | Использует только доступные локально утилиты, включая кеш. |
-| `--json` | Печатает машиночитаемый отчёт. |
-| `--vs-root <каталог>` | Выбирает установку Visual Studio. Имеет приоритет над `toolchain.vs_root`. |
-| `--msvc-toolset <версия>` | Выбирает точное имя установленного каталога toolset MSVC. |
-| `--clang-cl <путь>` | Выбирает исполняемый файл clang-cl x64. Имеет приоритет над `toolchain.clang_cl`. |
-| `--sdk-root <каталог>` | Выбирает установку Windows Kits/10. Имеет приоритет над `toolchain.sdk_root`. |
-| `--sdk-version <версия>` | Выбирает точную версию установленного Windows SDK. |
+Discover pinned build tools and validate the Windows SDK
+
+```text
+Usage: almond env [OPTIONS] <COMMAND>
+```
+
+#### `env tools`
+
+Find installed tools without downloading or activating them
+
+```text
+Usage: almond env tools [OPTIONS]
+
+Options:
+      --profile <PROFILE>              Use the profile's platform and compiler settings
+      --backend <BACKEND>              Select the build backend. The workspace supplies the default [possible values: xmake, bazel]
+```
+
+#### `env doctor`
+
+Validate the selected compiler, SDK and installed tools
+
+```text
+Usage: almond env doctor [OPTIONS]
+
+Options:
+      --profile <PROFILE>              Use the profile's platform and compiler settings
+      --backend <BACKEND>              Select the build backend. The workspace supplies the default [possible values: xmake, bazel]
+```
+
+#### `env setup`
+
+Validate the toolchain and prepare pinned builder executables in the workspace
+
+```text
+Usage: almond env setup [OPTIONS]
+
+Options:
+      --profile <PROFILE>              Use the profile's platform and compiler settings
+      --backend <BACKEND>              Select the build backend. The workspace supplies the default [possible values: xmake, bazel]
+      --offline                        Use only already installed or cached executables
+```
 
 ### project
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `project init` | `[<путь>]`, `--backend`, `--also-backend`, `--managed`, `--native`, `--cppstd`, `--kind`, `--with`, `--offline` | Создаёт проект, рабочие определения и lock-файлы. По умолчанию управляемый режим со схемой 2. Повторный запуск проверяет согласованность с уже зарегистрированным проектом. |
-| `project adopt` | `[<путь>]`, `--backend`, `--cppstd`, `--kind`, `--with`, `--manage-requirements`, `--managed`, `--manifest`, `--apply`, `--rollback`, `--offline` | Регистрирует существующие Conan и Xmake или Bazel файлы либо проводит явную миграцию в управляемый режим. |
-| `project generate` | `--check`, `--restore-generated` | Генерирует файлы из управляемого манифеста. `--check` сверяет содержимое без записи. `--restore-generated` заменяет изменённые файлы, принадлежащие генератору. Флаги взаимоисключающие. |
-| `project add-ignore` | `--check` | Добавляет недостающие правила в `.gitignore`. С `--check` сообщает о недостающих правилах без редактирования. |
-| `project feature status` | — | Показывает состояние подключаемых интеграций. |
-| `project feature enable` | `<имя>` | Включает `graphify`, `openspec` или `agents`. Применяется к выбранному проекту. |
-| `project info` | — | Выводит найденный проект, сборщики, схему, профили и пути к lock-файлам. |
-| `project profile list` | — | Перечисляет объявленные профили и их эффективные настройки. |
-| `project profile show` | `[<имя>]`, `--prepare`, `--backend`, `--vs-root`, `--msvc-toolset`, `--clang-cl`, `--sdk-root`, `--sdk-version` | Показывает указанный профиль или профиль по умолчанию. С `--prepare` записывает host/build profiles и `selection.json`. Значения флагов тулчейна описаны в разделе [env](#env). |
-| `project profile add` | `<имя>`, `--compiler`, `--cppstd`, `--mode`, `--runtime` | Добавляет именованный профиль в манифест. Компилятор `msvc` по умолчанию, альтернатива — `clang-cl`. C++ наследуется от проекта, `--cppstd 20` или `--cppstd 23` задаёт переопределение. |
-| `project profile default` | `<имя>` | Записывает существующий профиль в `project.default_profile`. |
+`init` создаёт Lua по умолчанию, `adopt` регистрирует нативный проект. `info` показывает прочитанную модель, `resolve` применяет условия профиля, `explain-config` показывает происхождение настроек. `generate --check` проверяет владение и актуальность файлов. Для миграции сначала проверьте кандидат `preview`, затем примените его по идентификатору. [Управляемые проекты](../guides/managed-project.md) · [Нативная регистрация](../guides/cli-adopt.md)
 
-Путь для `init` и `adopt` по умолчанию — текущий каталог. Для нового проекта `--backend` выбирает основной сборщик, `--cppstd` принимает `20` или `23`, `--kind` принимает `app` или `library`. При отсутствии параметров интерактивный запуск предлагает выбор. Неинтерактивный запуск выбирает первый доступный вариант, для нового проекта это `xmake`, C++20 и `app`. Повторяемый `--also-backend <xmake|bazel>` включает дополнительные сборщики только в управляемом `init`. Флаги `--managed` и `--native` у `init` взаимоисключающие. `--with <graphify|openspec|agents>` можно повторять для включения интеграций.
+#### `project`
 
-Для нативного `adopt` флаг `--manage-requirements` включает управление `almond-requires.json` для рецепта, который уже читает этот файл. Вариант `adopt --managed --manifest <файл>` проверяет предлагаемую модель и выдаёт идентификатор миграции. Повторите вызов с `--apply <id>`, чтобы применить переход. `adopt --managed --rollback <id>` восстанавливает прежние файлы, если состояние рабочей копии соответствует записи миграции. Настройки сборщика, стандарта, вида проекта и требований при миграции задаются в предлагаемом TOML. [Руководство по регистрации и миграции](../guides/cli-adopt.md)
+Inspect project declarations
 
-У `project profile add` флаг `--mode` принимает `debug`, `release-debug-info`, `release`, `profile`, `asan`, `ubsan`, `asan-ubsan` и `coverage`. В схеме 2 три стандартных имени выводят одноимённый режим, остальным нужен явный режим. В схеме 1 и нативном проекте по умолчанию используется `debug`. `--runtime <dynamic|static>` переопределяет выбор CRT для данного профиля. [Допустимые поля профиля и области поддержки](almond-toml.md#профили-и-настройки-ide)
+```text
+Usage: almond project [OPTIONS] <COMMAND>
+```
+
+#### `project init`
+
+Create a Lua workspace
+
+```text
+Usage: almond project init [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Destination, relative to the workspace flag if present
+
+Options:
+      --name <NAME>
+          Name of the registered workspace. Defaults to the destination directory name
+      --backend <BACKEND>
+          Native backend to use [possible values: xmake, bazel]
+      --cppstd <CPPSTD>
+          C++ language baseline
+      --kind <KIND>
+          Scaffold an application or a library [possible values: app, library]
+      --manifest-format <MANIFEST_FORMAT>
+          Use Lua by default, or select TOML during the migration period [possible values: lua, toml]
+      --offline
+          Prepare locks from cached inputs and installed tools
+      --scaffold-only
+          Write project files and defer toolchain preparation until the first build
+      --managed
+          Create a project whose targets are declared in almond.lua
+      --native
+          Create a project with native Conan and builder definitions
+      --also-backend <ALSO_BACKEND>
+          Also enable another backend for a managed workspace [possible values: xmake, bazel]
+```
+
+#### `project adopt`
+
+Register existing native Conan and Xmake definitions
+
+```text
+Usage: almond project adopt [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Destination, relative to the workspace flag if present
+
+Options:
+      --name <NAME>
+          Name of the registered workspace. Defaults to the destination directory name
+      --backend <BACKEND>
+          Native backend to use [possible values: xmake, bazel]
+      --cppstd <CPPSTD>
+          C++ language baseline
+      --kind <KIND>
+          Scaffold an application or a library [possible values: app, library]
+      --manifest-format <MANIFEST_FORMAT>
+          Use Lua by default, or select TOML during the migration period [possible values: lua, toml]
+      --offline
+          Prepare locks from cached inputs and installed tools
+      --scaffold-only
+          Write project files and defer toolchain preparation until the first build
+```
+
+#### `project migrate`
+
+Preview, apply, or roll back migration from almond.toml to almond.lua
+
+```text
+Usage: almond project migrate [OPTIONS] <COMMAND>
+```
+
+#### `project migrate preview`
+
+Validate the old manifest and print the equivalent Lua and its candidate ID
+
+```text
+Usage: almond project migrate preview [OPTIONS]
+
+Options:
+      --solution <SOLUTION>            Previous Visual Studio solution with project GUIDs, relative to the workspace
+```
+
+#### `project migrate apply`
+
+Apply the reviewed candidate while keeping a byte-exact backup
+
+```text
+Usage: almond project migrate apply [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Full candidate ID returned by preview
+
+Options:
+      --solution <SOLUTION>            The same previous solution used for the preview
+```
+
+#### `project migrate rollback`
+
+Restore the original TOML after checking that the generated Lua is unchanged
+
+```text
+Usage: almond project migrate rollback [OPTIONS] <ID>
+
+Arguments:
+  <ID>  Candidate ID returned by the successful apply
+```
+
+#### `project check-lua`
+
+Parse Lua 5.4 source and optionally check formatting with StyLua
+
+```text
+Usage: almond project check-lua [OPTIONS] [FILES]...
+
+Arguments:
+  [FILES]...  Lua files to check, relative to the starting directory. Defaults to the workspace manifest
+
+Options:
+      --stylua <STYLUA>                Also run StyLua in check and verify mode using this executable
+```
+
+#### `project resolve`
+
+Resolve target conditions for a declared profile and backend
+
+```text
+Usage: almond project resolve [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option with NAME=VALUE
+```
+
+#### `project info`
+
+Print project metadata
+
+```text
+Usage: almond project info [OPTIONS]
+```
+
+#### `project generate`
+
+Prepare managed inputs for build profiles or check their current receipts
+
+```text
+Usage: almond project generate [OPTIONS]
+
+Options:
+      --check                          Check existing generated files without writing or starting a backend
+      --profile <PROFILE>              Restrict preparation to one profile
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the generated configurations
+      --offline                        Use the local Conan package cache
+      --build-missing                  Allow Conan to build unavailable package binaries
+```
+
+#### `project add-ignore`
+
+Add generated-output rules to the workspace's ignore files
+
+```text
+Usage: almond project add-ignore [OPTIONS]
+
+Options:
+      --check                          List missing rules without changing files
+```
+
+#### `project feature`
+
+Inspect or enable optional project integrations
+
+```text
+Usage: almond project feature [OPTIONS] <COMMAND>
+```
+
+#### `project feature status`
+
+Show which optional integrations exist in the workspace
+
+```text
+Usage: almond project feature status [OPTIONS]
+```
+
+#### `project feature enable`
+
+Add files for an optional integration
+
+```text
+Usage: almond project feature enable [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  [possible values: agents, graphify, openspec]
+
+Options:
+      --openspec <OPENSPEC>            Explicit executable or JavaScript entry point for OpenSpec init
+```
+
+#### `project explain-config`
+
+Explain settings for the requested profile and where their values came from
+
+```text
+Usage: almond project explain-config [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              Explain this backend instead of the workspace default [possible values: xmake, bazel]
+```
+
+#### `project profile`
+
+Inspect named profiles
+
+```text
+Usage: almond project profile [OPTIONS] <COMMAND>
+```
+
+#### `project profile list`
+
+List declared profiles and the default selection
+
+```text
+Usage: almond project profile list [OPTIONS]
+```
+
+#### `project profile show`
+
+Print the effective settings of a profile
+
+```text
+Usage: almond project profile show [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]  Profile identifier. Defaults to the workspace default
+```
+
+#### `project profile add`
+
+Add a profile to TOML or print the equivalent Lua declaration
+
+```text
+Usage: almond project profile add [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Identifier of the new profile
+
+Options:
+      --compiler <COMPILER>            [default: msvc] [possible values: msvc, clang-cl]
+      --cppstd <CPPSTD>
+      --mode <MODE>                    [possible values: debug, release, release-debug-info]
+      --runtime <RUNTIME>              [possible values: dynamic, static]
+```
+
+#### `project profile default`
+
+Change the default in TOML or print the Lua workspace declaration
+
+```text
+Usage: almond project profile default [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+```
 
 ### deps
 
-#### Граф, требования и Conan lock
+Разрешение использует выбранный профиль и Conan host/build. `graph --view tree|json|dot` меняет представление внутри результата, `why` показывает пути к пакету, цели или обнаруженной системной библиотеке. `lock preview` / `apply` проверяют изменения Conan lock, `bzlmod preview` / `apply` работают с `MODULE.bazel.lock`. `deps add`, `remove`, `update` строят кандидат правки. Применяется кандидат по идентификатору через `deps lock apply`. Если декларации или исходный lock изменились, откройте новый просмотр. Для Conan Editable и vendor учитывайте владение исходниками и ограничения режима. [Зависимости и lock](../guides/conan-delivery.md)
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `deps list` | `--profile`, `--backend`, `--offline`, `--remote` | Разрешает граф с действующим `conan.lock` и выводит прямые требования. |
-| `deps graph` | `--profile`, `--backend`, `--offline`, `--remote` | Выводит пакеты и связи в обоих контекстах, включая `python_requires`. |
-| `deps check` | `--profile`, `--backend`, `--offline`, `--remote` | Проверяет доступность бинарников для разрешённого графа. Возвращает ненулевой код при отсутствующем или несовместимом бинарнике. |
-| `deps sync` | `--profile`, `--backend`, `--offline`, `--remote`, `--build-missing` | Устанавливает закреплённые зависимости и готовит метаданные сборщика. Возвращает пути к метаданным и профилям. |
-| `deps add` | `<reference>`, `--component`, `--target`, `--visibility`, `--context`, `--profile`, `--offline`, `--remote`, `--preview` | Добавляет требование вида `name/version` или новую привязку компонента. Может расширить lock сразу, если существующие закрепления сохраняются. |
-| `deps remove` | `<имя>`, `--context`, `--profile`, `--offline`, `--remote`, `--preview` | Удаляет объявленное требование и пересчитывает lock. Имя пакета обязательно. |
-| `deps update` | `[<имя>]`, `--to`, `--context`, `--profile`, `--offline`, `--remote`, `--preview` | Готовит обновление разрешения одного пакета или графа целиком. `--to <reference>` заменяет объявленное требование и требует указать то же имя пакета. |
-| `deps options show` | — | Выводит объявленные Conan-опции. |
-| `deps options set` | `<область:опция=значение>`, `--preview`, `--profile`, `--offline`, `--remote` | Готовит изменение Conan-опции и его эффект на разрешение. Например, `library/*:shared=True`. |
-| `deps lock create` | `--profile`, `--offline`, `--remote` | Создаёт рабочий Conan lock по объявленным профилям или проверяет существующий. CLI принимает `--profile`, но создание охватывает все профили. |
-| `deps lock check` | `--profile`, `--offline`, `--remote` | Сверяет существующий lock со всеми профилями либо с одним явно выбранным. |
-| `deps lock apply` | `<id>` | Применяет подготовленный кандидат по выданному в отчёте идентификатору. Рабочие входы должны соответствовать базе, на которой рассчитан кандидат. |
+<a id="remotes-каталог-и-bzlmod"></a>
 
-`--component <имя>` выбирает компонент Conan, `--target <идентификатор>` связывает зависимость с управляемой целью, `--visibility <public|private>` определяет распространение её интерфейса. По умолчанию привязка приватная. `--context <host|build>` выбирает контекст объявления, по умолчанию `host`. Привязка компонента к цели применяется к Conan host-зависимости.
+Для внешних источников используйте `deps remote list`, `add` и `login`. `deps catalog show` читает записи каталога. Изменения Bzlmod и lock Conan просматриваются раздельно.
 
-`--preview` оставляет кандидат и отчёт для просмотра. Изменение закреплённых версий или ревизий требует подтверждения. Редактирование требований в нативном режиме требует соответствующего контракта Conan-рецепта. У операций изменения разрешение проверяется для набора профилей кандидата. [Сохранение и пересмотр lock](../guides/conan-delivery.md) · [Объявление Conan-зависимостей](almond-toml.md#цели-опции-и-зависимости)
+#### `deps`
 
-#### Remotes, каталог и Bzlmod
+Inspect resolved dependencies or review changes to them
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `deps remote list` | — | Выводит remotes из проектного Conan cache. |
-| `deps remote add` | `<имя> <URL>` | Регистрирует Conan remote в кеше проекта. |
-| `deps remote login` | `<имя>` | Передаёт аутентификацию для указанного remote интерактивной команде Conan. |
-| `deps catalog` | `--category`, `--include-unverified` | Читает реестр зависимостей. `--category <категория>` фильтрует результат. `--include-unverified` включает строки без квалификационных подтверждений. |
-| `deps catalog show` | `<имя или алиас>` | Показывает сведения о зависимости и ссылку на основание её статуса. |
-| `deps bzlmod check` | `--offline`, `--preview` | Сверяет `MODULE.bazel.lock` без его обновления. `--preview` принимается, но отдельного кандидата на этом маршруте нет. |
-| `deps bzlmod update` | `--offline`, `--preview` | Рассчитывает `MODULE.bazel.lock` в отдельной копии и выдаёт кандидат. `--preview` исключает интерактивное применение. |
-| `deps bzlmod apply` | `<id>` | Применяет кандидат `deps bzlmod update`. |
+```text
+Usage: almond deps [OPTIONS] <COMMAND>
+```
 
-Группе Bzlmod нужен проект с включённым Bazel. Conan продолжает пользоваться собственным `conan.lock`. Запустите `deps catalog --include-unverified`, чтобы увидеть все доступные категории. Например, `blas-lapack` группирует записи BLAS и LAPACK. [Реестр и статусы](dependencies.md)
+#### `deps graph`
 
-#### Локальные источники и Git submodules
+Resolve and display the selected dependency graph
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `deps vendor list` | — | Показывает зарегистрированные исходники Conan в `vendor/`. |
-| `deps vendor add` | `<каталог>`, `--import`, `--component`, `--target`, `--visibility`, `--profile`, `--offline`, `--remote`, `--preview` | Регистрирует каталог с Conan-рецептом. `--import` копирует дерево в проектный `vendor/`. Остальные параметры привязки те же, что у `deps add`. |
-| `deps vendor sync` | `[<имя>]` | Сверяет исходники и синхронизирует пакет с локальным кешем. Без имени обрабатывает все объявления. |
-| `deps vendor update` | `<имя>`, `--from`, `--profile`, `--offline`, `--remote`, `--preview` | Готовит обновление закреплённых исходников и lock. `--from <каталог>` указывает дерево для замены. |
-| `deps editable add` | `<URL>`, `--conan-ref`, `--path`, `--component`, `--target`, `--visibility`, `--profile`, `--offline`, `--remote` | Добавляет Git submodule как источник Conan editable. `--conan-ref <reference>` обязателен. `--path <каталог>` задаёт место внутри проекта. |
-| `deps editable status` | `--offline` | Показывает состояние submodules и регистраций Conan editable. |
-| `deps editable sync` | `[<имя>]`, `--offline` | Приводит рабочую копию и регистрацию к записанному состоянию. Без имени обрабатывает все объявления. |
-| `deps editable enable` | `[<имя>]`, `--offline` | Включает editable-разрешение для указанного пакета или всех объявлений. |
-| `deps editable disable` | `[<имя>]`, `--offline` | Выключает editable-разрешение указанного пакета или всех объявлений, сохраняя исходники submodules. |
-| `deps editable update` | `<имя>`, `--commit`, `--preview`, `--profile`, `--offline`, `--remote` | Запрашивает обновление до явной Git-ревизии `--commit <sha>` и сверяет разрешение Conan. `--preview` показывает предлагаемый переход без применения. |
+```text
+Usage: almond deps graph [OPTIONS]
 
-Обновления vendor и editable затрагивают воспроизводимые записи проекта. Для упаковки переключитесь на пакетное разрешение Conan. [Исходники, submodules и проверка поставки](../guides/conan-delivery.md)
+Options:
+      --profile <PROFILE>              Select the build profile used for Conan resolution
+      --backend <BACKEND>              Resolve target metadata with this workspace backend [possible values: xmake, bazel]
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --view <VIEW>                    Select the graph representation embedded in the result [default: tree] [possible values: tree, json, dot]
+```
+
+#### `deps list`
+
+List direct Conan requirements resolved for a profile
+
+```text
+Usage: almond deps list [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --remote <REMOTE>                Override the workspace's default Conan remote for this resolution
+```
+
+#### `deps check`
+
+Check whether binaries for a locked Conan graph are available
+
+```text
+Usage: almond deps check [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --remote <REMOTE>                Override the workspace's default Conan remote for this resolution
+```
+
+#### `deps catalog`
+
+Show qualified libraries and tools from the packaged catalog
+
+```text
+Usage: almond deps catalog [OPTIONS] [COMMAND]
+
+Options:
+      --category <CATEGORY>            Restrict the catalog to this category
+      --include-unverified             Include entries without qualification evidence
+```
+
+#### `deps catalog show`
+
+Show evidence and reported versions for one entry
+
+```text
+Usage: almond deps catalog show [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Name or alias of the dependency
+```
+
+#### `deps remote`
+
+Manage remotes in the selected workspace's Conan home
+
+```text
+Usage: almond deps remote [OPTIONS] <COMMAND>
+```
+
+#### `deps remote list`
+
+List remotes registered in the workspace
+
+```text
+Usage: almond deps remote list [OPTIONS]
+```
+
+#### `deps remote add`
+
+Register the named Conan remote URL
+
+```text
+Usage: almond deps remote add [OPTIONS] <NAME> <URL>
+
+Arguments:
+  <NAME>
+  <URL>
+```
+
+#### `deps remote login`
+
+Authenticate with Conan's credential environment
+
+```text
+Usage: almond deps remote login [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+```
+
+#### `deps options`
+
+Inspect or review Conan package options
+
+```text
+Usage: almond deps options [OPTIONS] <COMMAND>
+```
+
+#### `deps options show`
+
+Show workspace-wide Conan option assignments
+
+```text
+Usage: almond deps options show [OPTIONS]
+```
+
+#### `deps options set`
+
+Preview changing a Conan option and resolving it against the lock
+
+```text
+Usage: almond deps options set [OPTIONS] <ASSIGNMENT>
+
+Arguments:
+  <ASSIGNMENT>  Assignment in the form library/*:shared=True
+
+Options:
+      --offline
+```
+
+#### `deps sync`
+
+Prepare a backend and its dependency metadata from the active lock
+
+```text
+Usage: almond deps sync [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `deps why`
+
+Explain how a package, Conan component or system library is reached
+
+```text
+Usage: almond deps why [OPTIONS] <QUERY>
+
+Arguments:
+  <QUERY>  Package name, reference, package::component, or system library
+
+Options:
+      --profile <PROFILE>              Select the build profile used for Conan resolution
+      --backend <BACKEND>              Resolve target metadata with this workspace backend [possible values: xmake, bazel]
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --view <VIEW>                    Select the graph representation embedded in the result [default: tree] [possible values: tree, json, dot]
+```
+
+#### `deps lock`
+
+Preview or apply a reviewed Conan lock
+
+```text
+Usage: almond deps lock [OPTIONS] <COMMAND>
+```
+
+#### `deps lock create`
+
+Create a lock for all declared profiles if no active lock exists
+
+```text
+Usage: almond deps lock create [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `deps lock check`
+
+Check that the active lock covers all declared profiles
+
+```text
+Usage: almond deps lock check [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `deps lock preview`
+
+Resolve a candidate across all profiles and show the lock changes
+
+```text
+Usage: almond deps lock preview [OPTIONS]
+
+Options:
+      --clean                          Remove lock entries that no profile uses
+      --offline
+```
+
+#### `deps lock apply`
+
+Apply a candidate if its reviewed inputs are still current
+
+```text
+Usage: almond deps lock apply [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+```
+
+#### `deps bzlmod`
+
+Check or review the Bazel module lock
+
+```text
+Usage: almond deps bzlmod [OPTIONS] <COMMAND>
+```
+
+#### `deps bzlmod check`
+
+Validate the active module lock without updating it
+
+```text
+Usage: almond deps bzlmod check [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `deps bzlmod preview`
+
+Resolve a candidate in a separate workspace
+
+```text
+Usage: almond deps bzlmod preview [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `deps bzlmod apply`
+
+Replace the lock using a previously reviewed candidate
+
+```text
+Usage: almond deps bzlmod apply [OPTIONS] <ID>
+
+Arguments:
+  <ID>
+```
+
+#### `deps add`
+
+Preview adding a Conan requirement
+
+```text
+Usage: almond deps add [OPTIONS] <REFERENCE>
+
+Arguments:
+  <REFERENCE>  Conan recipe reference, including its version or range
+
+Options:
+      --build
+          Declare a build tool requirement instead of a host requirement
+      --bind <TARGET=COMPONENT[:public|private]>
+          Bind a component to a project target, optionally with public visibility
+      --option <NAME=VALUE>
+          Set an option on the package in the matching Conan profile
+      --offline
+```
+
+#### `deps remove`
+
+Preview removing a Conan requirement
+
+```text
+Usage: almond deps remove [OPTIONS] <PACKAGE>
+
+Arguments:
+  <PACKAGE>  Package name without a version
+
+Options:
+      --build
+      --offline
+```
+
+#### `deps update`
+
+Preview refreshing a locked package or all packages
+
+```text
+Usage: almond deps update [OPTIONS] [PACKAGE]
+
+Arguments:
+  [PACKAGE]  Package name without a version, or omit to refresh the entire lock
+
+Options:
+      --offline
+```
+
+#### `deps vendor`
+
+Inspect or synchronize vendored Conan packages
+
+```text
+Usage: almond deps vendor [OPTIONS] <COMMAND>
+```
+
+#### `deps vendor list`
+
+List pinned local Conan package sources
+
+```text
+Usage: almond deps vendor list [OPTIONS]
+```
+
+#### `deps vendor sync`
+
+Export the pinned recipes to the configured Conan cache
+
+```text
+Usage: almond deps vendor sync [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]
+```
+
+#### `deps vendor add`
+
+Preview registering a local Conan recipe and adding its requirement
+
+```text
+Usage: almond deps vendor add [OPTIONS] <SOURCE>
+
+Arguments:
+  <SOURCE>
+
+Options:
+      --bind <TARGET=COMPONENT[:public|private]>
+      --option <NAME=VALUE>
+      --offline
+```
+
+#### `deps vendor update`
+
+Preview refreshing a recipe revision, optionally from a different workspace path
+
+```text
+Usage: almond deps vendor update [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+      --from <SOURCE>
+      --offline
+```
+
+#### `deps editable`
+
+Inspect or control workspace Conan editables
+
+```text
+Usage: almond deps editable [OPTIONS] <COMMAND>
+```
+
+#### `deps editable status`
+
+Show Git submodules and their active Conan registrations
+
+```text
+Usage: almond deps editable status [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `deps editable sync`
+
+Check out the revisions recorded in the Git index
+
+```text
+Usage: almond deps editable sync [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]
+
+Options:
+      --offline
+```
+
+#### `deps editable enable`
+
+Check out the pinned submodules and register them with Conan
+
+```text
+Usage: almond deps editable enable [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]
+
+Options:
+      --offline
+```
+
+#### `deps editable disable`
+
+Remove this workspace's active Conan registrations
+
+```text
+Usage: almond deps editable disable [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]
+
+Options:
+      --offline
+```
+
+#### `deps editable add`
+
+Add a Git submodule and preview its Conan declaration and lock
+
+```text
+Usage: almond deps editable add [OPTIONS] --conan-ref <REFERENCE> <URL>
+
+Arguments:
+  <URL>
+
+Options:
+      --conan-ref <REFERENCE>
+      --path <PATH>
+      --bind <TARGET=COMPONENT[:public|private]>
+      --option <NAME=VALUE>
+      --offline
+```
+
+#### `deps editable update`
+
+Preview a new pinned commit for a declared editable
+
+```text
+Usage: almond deps editable update [OPTIONS] --commit <COMMIT> <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+      --commit <COMMIT>
+      --preview                        Preview for later application with deps lock apply
+      --offline
+```
 
 ### build
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `build` | `--profile`, `--backend`, `--offline`, `--target`, `--build-missing` | Краткая форма `build project`. |
-| `build project` | `--profile`, `--backend`, `--offline`, `--target`, `--build-missing` | Готовит закреплённые зависимости, конфигурирует сборщик и компилирует проект. |
-| `build configure` | `--profile`, `--backend`, `--offline`, `--build-missing` | Готовит входы сборки без компиляции. |
-| `build targets` | `--profile`, `--backend`, `--offline` | Показывает цели выбранного сборщика. |
-| `build run` | `--profile`, `--backend`, `--offline`, `--build-missing`, `--target`, `--launch`, `--dll-dir`, `[-- <аргументы>]` | Собирает и запускает исполняемую цель. `--launch <имя>` берёт цель, аргументы, каталог и окружение из `[launch.<имя>]` и исключает отдельные `--target` и аргументы после `--`. Повторяемый `--dll-dir <каталог>` добавляет каталоги DLL в PATH именованного запуска. |
-| `build install` | `--profile`, `--backend`, `--offline`, `--target`, `--prefix` | Собирает и устанавливает выходы. `--prefix <путь>` переопределяет `build/install/<ключ>`. Bazel копирует файлы, которые предоставляет выбранная цель. |
-| `build clean` | `--profile`, `--backend`, `--offline`, `--target` | Очищает выходы выбранной конфигурации. Xmake поддерживает фильтр цели. Bazel требует очистку всей конфигурации. |
+`almond build` без подкоманды выполняет обычную сборку. При подготовке managed CLI сверяет входы и обновляет файлы, которыми владеет. Ручная правка файла генератора может остановить обновление. При действующем lock повторная подготовка использует закреплённое разрешение. Аргументы после `--` передаются отдельными значениями, у `build run` получателем служит приложение. Именованный запуск применяет свой каталог, окружение и аргументы. Для компиляции по метке Bazel используйте полную метку в тех командах, где поддерживается её выбор.
 
-`build run --launch` требует управляемый манифест схемы 2 и активную исполняемую или тестовую цель в выбранном профиле. Установка проекта через `build install` и создание переносимого Conan-пакета через `package create` имеют разные форматы выходных данных. [Управляемые проекты](../guides/managed-project.md) · [Расположение результатов](almond-toml.md#где-искать-результаты)
+#### `build`
+
+Configure, build, run, or clean a workspace
+
+```text
+Usage: almond build [OPTIONS] [-- <ARG>...] [COMMAND]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build configure`
+
+Prepare locked dependencies and configure native build files
+
+```text
+Usage: almond build configure [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build project`
+
+Build a project or a single target
+
+```text
+Usage: almond build project [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build rebuild`
+
+Rebuild a project or a single target
+
+```text
+Usage: almond build rebuild [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build targets`
+
+List actual targets in the selected backend configuration
+
+```text
+Usage: almond build targets [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build install`
+
+Build and install the selected target
+
+```text
+Usage: almond build install [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build clean`
+
+Clean previously built targets
+
+```text
+Usage: almond build clean [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `build run`
+
+Run an executable target
+
+```text
+Usage: almond build run [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
 
 ### compile
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `compile project` | `--profile`, `--backend`, `--offline` | Компилирует и линкует подготовленную конфигурацию. При необходимости сначала выполните `deps sync`. |
-| `compile database` | `--profile`, `--backend`, `--offline`, `--target` | Экспортирует базу команд компиляции. Поддержка фильтра зависит от сборщика. |
-| `compile trace` | `--profile`, `--backend`, `--offline`, `--target` | Собирает MSVC Build Insights или Clang time trace. Для фактического измерения использует сборку без compiler cache. |
-| `compile shaders` | `--profile`, `--backend`, `--offline`, `--target`, `--vulkan-sdk`, `--slangc`, `--dxc`, `--spirv-val`, `--shader-cache-dir`, `--entry`, `--stage`, `--source` | Компилирует и проверяет SPIR-V из исходников проекта или запускает нативную цель. `--target` и `--source` взаимоисключающие. |
-| `compile cache` | `status`, `--profile`, `--backend` | Показывает доступную статистику compiler cache. `status` — обязательный позиционный аргумент. |
+`database` экспортирует базу команд компиляции для выбранного профиля/backend. `trace` и `shaders` работают с явными входами, `cache` сообщает состояние кеша. Возможности отличаются по инструментам. [Инструменты компиляции](../guides/compiler-tools.md)
 
-Для прямой компиляции шейдера повторяйте `--source <файл>`. Путь задаётся относительно `shaders/`, а без явных файлов действует обнаружение исходников в этом каталоге. `--entry <имя>` по умолчанию равно `main`. `--stage <стадия>` переопределяет стадию, выведенную из исходника. `--vulkan-sdk <каталог>` указывает SDK, `--slangc <EXE>`, `--dxc <EXE>` и `--spirv-val <EXE>` задают отдельные инструменты. Явный `--slangc` имеет приоритет над `tools.slangc.path`. `--shader-cache-dir <каталог>` задаёт кеш шейдерных инструментов, по умолчанию `build/tools` относительно текущего каталога. [Инструменты компиляции](../guides/compiler-tools.md) · [Шейдеры и GPU](../qualification/gpu-qualification.md#сборка-шейдеров-и-синхронизация)
+#### `compile`
+
+Compile targets or export the configured compiler commands
+
+```text
+Usage: almond compile [OPTIONS] <COMMAND>
+```
+
+#### `compile project`
+
+Prepare and compile a project or a target
+
+```text
+Usage: almond compile project [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `compile database`
+
+Export the compilation database from the active backend
+
+```text
+Usage: almond compile database [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `compile trace`
+
+Record compiler timing in an isolated build configuration
+
+```text
+Usage: almond compile trace [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `compile shaders`
+
+Build a backend shader target or compile and validate workspace SPIR-V
+
+```text
+Usage: almond compile shaders [OPTIONS]
+
+Options:
+      --target <TARGET>                Build an exact shader target declared by the selected backend
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --source <SOURCE>                Select entry-point files under shaders/. Without this flag, scan that directory
+      --entry <ENTRY>                  [default: main]
+      --stage <STAGE>
+      --vulkan-sdk <VULKAN_SDK>
+      --slangc <SLANGC>
+      --dxc <DXC>
+      --spirv-val <SPIRV_VAL>
+```
+
+#### `compile cache`
+
+Inspect local sccache and ccache statistics
+
+```text
+Usage: almond compile cache [OPTIONS] <OPERATION>
+
+Arguments:
+  <OPERATION>  Operation to perform [possible values: status]
+```
 
 ### ide
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `ide generate` | `<IDE>`, `--targets`, `--dll-dir`, `--working-dir`, `--run-arg`, `--launch`, `--solution-dir`, `--offline`, `--build-missing` | Подготавливает доступные профили, экспортирует и печатает путь к `.sln`. |
-| `ide open` | `<IDE>`, `--targets`, `--dll-dir`, `--working-dir`, `--run-arg`, `--launch`, `--solution-dir`, `--offline`, `--build-missing`, `--executable` | Экспортирует решение и открывает его в IDE. |
-| `ide run` | `--solution`, `--profile`, `--offline`, `--build-missing` | Собирает и запускает именованную цель из ранее экспортированного решения с её окружением. |
-| `ide debug` | `<IDE>`, `--solution`, `--profile`, `--offline`, `--build-missing`, `--executable` | Собирает и запускает именованную цель, подключая нативный отладчик IDE к процессу. |
+Visual Studio по умолчанию получает `.slnx`, Rider — `.sln`. `--targets` принимает точные имена Xmake или метки Bazel и включает их зависимости. `--target-query` выбирает совпадения по `name`, `kind`, `group`. Эти формы выбора альтернативны. `--database` создаёт базу компиляции для выбранного либо стандартного профиля. `refresh` повторяет ранее сохранённый запрос. `watch` использует тот же запрос, объединяет события, учитывает новые и удалённые файлы и сохраняет последний успешный экспорт при ошибке. [Состав решения и действия IDE](../guides/solutions.md)
 
-| Аргумент или флаг | Значение |
-| --- | --- |
-| `<IDE>` | `rider` или `visual-studio`. |
-| `--targets <цель> [<цель> …]` | Указывает несколько идентификаторов манифеста, имён Xmake или меток Bazel одним флагом. По умолчанию у решения есть проекты для всех активных целей. Включите цель `--launch` в этот список. |
-| `--dll-dir <каталог>` | Добавляет каталог DLL в PATH при отладке. Можно повторять. Относительный путь отсчитывается от корня проекта. |
-| `--working-dir <каталог>` | Задаёт рабочий каталог Run и Debug относительно корня проекта. Для именованного запуска используйте поле `working_dir` манифеста. |
-| `--run-arg <значение>` | Добавляет один аргумент Run и Debug за вызов флага. Для именованного запуска аргументы задаёт манифест. |
-| `--launch <имя>` | Выбирает определение `[launch.<имя>]` для всех профилей, в которых цель доступна. Конфликтует с разовыми `--working-dir` и `--run-arg`. |
-| `--solution-dir <каталог>` | Переопределяет `ide.solution_dir`, по умолчанию используется `build/rider/<сборщик>/`. Относительный путь задаётся от корня проекта. |
-| `--solution <путь>` | Обязательный для `run` и `debug` путь к `.sln`, экспортированному с `--launch` для того же проекта. Относительный путь задаётся от корня проекта. |
-| `--profile <идентификатор>` | Выбирает доступный профиль для `run` или `debug`. По умолчанию используется `project.default_profile`. |
-| `--executable <путь>` | Задаёт путь к IDE для `open` или `debug`. По умолчанию CLI ищет её установленный исполняемый файл. |
+#### `ide`
 
-Для экспорта выбор сборщика и стартового профиля берётся из `[project]`. После изменения профилей, состава целей или путей к выходам обновите solution. `ide run` и `ide debug` передают окружение из манифеста как литеральные строки. [Работа с Rider и Visual Studio](../guides/solutions.md)
+Generate IDE projects from the workspace model
+
+```text
+Usage: almond ide [OPTIONS] <COMMAND>
+```
+
+#### `ide generate`
+
+Export projects and a solution for the selected IDE
+
+```text
+Usage: almond ide generate [OPTIONS] <IDE>
+
+Arguments:
+  <IDE>  [possible values: visual-studio, rider]
+
+Options:
+      --backend <BACKEND>
+          Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>
+          Override a declared option for the exported configurations
+      --profile <PROFILE>
+          Export only this profile. By default all declared profiles are available
+      --solution-dir <SOLUTION_DIR>
+          Put the solution in this workspace directory
+      --solution-format <SOLUTION_FORMAT>
+          Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
+      --offline
+          Use the local Conan cache
+      --build-missing
+          Let Conan build missing packages before exporting the solution
+      --database <DATABASE>
+          Also export the compilation database. Uses the selected or default profile
+      --launch <LAUNCH>
+          Apply a named launch to the generated debugger configuration
+      --targets <TARGET>...
+          Include these exact targets and their dependencies. Defaults to all targets
+      --target-query <QUERY>
+          Select targets by comma-separated name, kind, or group criteria (key=pattern)
+
+Examples:
+  almond ide generate visual-studio --targets editor assets
+  almond ide generate rider --target-query "kind=executable,group=Tools/**"
+```
+
+#### `ide open`
+
+Generate a solution and open it in the chosen IDE
+
+```text
+Usage: almond ide open [OPTIONS] <IDE>
+
+Arguments:
+  <IDE>  [possible values: visual-studio, rider]
+
+Options:
+      --backend <BACKEND>
+          Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>
+          Override a declared option for the exported configurations
+      --profile <PROFILE>
+          Export only this profile. By default all declared profiles are available
+      --solution-dir <SOLUTION_DIR>
+          Put the solution in this workspace directory
+      --solution-format <SOLUTION_FORMAT>
+          Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
+      --offline
+          Use the local Conan cache
+      --build-missing
+          Let Conan build missing packages before exporting the solution
+      --database <DATABASE>
+          Also export the compilation database. Uses the selected or default profile
+      --launch <LAUNCH>
+          Apply a named launch to the generated debugger configuration
+      --targets <TARGET>...
+          Include these exact targets and their dependencies. Defaults to all targets
+      --target-query <QUERY>
+          Select targets by comma-separated name, kind, or group criteria (key=pattern)
+      --executable <EXECUTABLE>
+          Select the IDE executable explicitly, relative to the workspace or absolute
+
+Examples:
+  almond ide generate visual-studio --targets editor assets
+  almond ide generate rider --target-query "kind=executable,group=Tools/**"
+```
+
+#### `ide run`
+
+Build and run the named launch saved with a generated solution
+
+```text
+Usage: almond ide run [OPTIONS] --solution <SOLUTION>
+
+Options:
+      --solution <SOLUTION>            An exported .sln or .slnx using --launch, relative to the workspace or absolute
+      --profile <PROFILE>              Use a profile present in the solution. Defaults to its saved or workspace default profile
+      --offline                        Use Conan's local cache
+      --build-missing                  Let Conan build missing package binaries
+```
+
+#### `ide debug`
+
+Build the named launch and attach the chosen IDE before the program runs
+
+```text
+Usage: almond ide debug [OPTIONS] --solution <SOLUTION> <EDITOR>
+
+Arguments:
+  <EDITOR>  [possible values: visual-studio, rider]
+
+Options:
+      --solution <SOLUTION>            An exported .sln or .slnx using --launch, relative to the workspace or absolute
+      --profile <PROFILE>              Use a profile present in the solution. Defaults to its saved or workspace default profile
+      --offline                        Use Conan's local cache
+      --build-missing                  Let Conan build missing package binaries
+      --executable <EXECUTABLE>        Select the IDE executable explicitly, relative to the workspace or absolute
+```
+
+#### `ide refresh`
+
+Regenerate the exported solution using its saved request
+
+```text
+Usage: almond ide refresh [OPTIONS]
+
+Options:
+      --request <REQUEST>              Select a saved request. Defaults to the most recently exported solution
+```
+
+#### `ide watch`
+
+Refresh a saved solution when workspace files change
+
+```text
+Usage: almond ide watch [OPTIONS]
+
+Options:
+      --request <REQUEST>              Select a saved request. Defaults to the most recently exported solution
+```
 
 ### test
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `test list` | `--profile`, `--backend`, `--offline`, `--build-missing` | Перечисляет тесты в выбранной конфигурации. |
-| `test run` | `--profile`, `--backend`, `--offline`, `--build-missing`, `--filter` | Собирает и запускает тесты. `--filter <выражение>` передаётся тестовому механизму сборщика. |
-| `test sanitize` | `--profile`, `--backend`, `--offline`, `--build-missing`, `--filter`, `--kind` | Запускает тесты с инструментированием `--kind <asan\|ubsan\|asan-ubsan\|coverage>`. Требуется доступный runtime выбранного режима. |
-| `test fuzz` | `--profile`, `--backend`, `--offline`, `--build-missing`, `--target`, `[-- <аргументы>]` | Собирает и запускает указанную нативную fuzz-цель. `--target` обязателен, аргументы после `--` получает исполняемый файл. |
-| `test coverage run` | `--profile`, `--backend`, `--offline`, `--build-missing`, `--binary`, `--output`, `[-- <аргументы>]` | Запускает тесты с покрытием или собирает входные данные для уже инструментированного EXE. `--binary <EXE>` выбирает этот EXE. `--output <каталог>` и аргументы программы требуют `--binary`. |
-| `test coverage report` | `[-- <аргументы отчёта>]` | Передаёт аргументы обработчику LLVM coverage, включая входной манифест, выбранный `selection.json` и тот же EXE. |
+Цели `kind "test"` становятся доступны после выбора профиля. Фильтр ограничивает набор запуска. Fuzz, санитайзеры и покрытие требуют подходящего toolchain и входов. [Инструментирование](../guides/instrumentation.md)
 
-Сценарий покрытия CLI использует clang-cl. `almond test coverage report -- --help` показывает параметры обработчика в проекте. [Санитайзеры и экспорт покрытия](../guides/instrumentation.md) · [Тестовые библиотеки и fuzzing](../guides/windows-diagnostics.md#тестовые-библиотеки-и-fuzzing)
+#### `test`
 
-### quality
+List and run tests for a build profile
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `quality format` | `--fix` | Проверяет C++ в `src/`, `include/` и `tests/`. `--fix` записывает результат форматирования. Стиль берётся из `quality.clang_format_config` или поставляемого `.clang-format`. |
-| `quality lint` | — | Проверяет `conanfile.py` через Ruff, `xmake.lua` через StyLua и корневые `BUILD.bazel` и `MODULE.bazel` через Buildifier, если файлы присутствуют. |
-| `quality analyze` | `--tool`, `--database`, `--profile`, `--offline`, `--target` | Запускает `clang-tidy`. `--tool <имя>` по умолчанию `clang-tidy`, другие анализаторы доступны через отдельные сценарии `qualify`. `--database <путь>` задаёт файл или каталог базы. Если корневой `compile_commands.json` отсутствует и путь не указан, CLI экспортирует базу с выбранным профилем, целью и параметром `--offline`. |
-| `quality docs` | `--config` | Запускает Doxygen. Абсолютный или относительный от проекта `--config <файл>` имеет приоритет над `quality.doxygen_config`, затем используется корневой `Doxyfile`. |
+```text
+Usage: almond test [OPTIONS] <COMMAND>
+```
+
+#### `test list`
+
+List matching tests in a profile
+
+```text
+Usage: almond test list [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+      --filter <FILTER>                Select targets by name or glob
+```
+
+#### `test run`
+
+Build and run matching tests
+
+```text
+Usage: almond test run [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+      --filter <FILTER>                Select targets by name or glob
+```
+
+#### `test fuzz`
+
+Build and run a declared fuzzing executable
+
+```text
+Usage: almond test fuzz [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+#### `test sanitize`
+
+Build and run tests in an isolated sanitizer configuration
+
+```text
+Usage: almond test sanitize [OPTIONS] --kind <KIND> [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --kind <KIND>                    [possible values: asan, ubsan, asan-ubsan]
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+      --filter <FILTER>                Select targets by name or glob
+```
+
+#### `test coverage`
+
+Collect raw LLVM coverage or merge it into a report
+
+```text
+Usage: almond test coverage [OPTIONS] <COMMAND>
+```
+
+#### `test coverage run`
+
+Run an instrumented executable and record its raw LLVM profile
+
+```text
+Usage: almond test coverage run [OPTIONS] --binary <BINARY> [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Arguments passed directly to the executable after --
+
+Options:
+      --binary <BINARY>                LLVM source-coverage binary, relative to the workspace or absolute
+      --profile <PROFILE>              Record the identity of this declared project profile
+      --output <OUTPUT>                New directory for raw profiles and the input manifest
+```
+
+#### `test coverage report`
+
+Merge raw profiles and export LLVM coverage for the identified binary
+
+```text
+Usage: almond test coverage report [OPTIONS] --binary <BINARY> --profile <MANIFESTS>
+
+Options:
+      --binary <BINARY>                The exact binary used for collection
+      --profile <MANIFESTS>            Raw-profile manifest from coverage run. May be repeated
+      --output <OUTPUT>                New directory for the indexed profile and JSON report
+      --include <INCLUDE>              Restrict coverage to these source files
+      --exclude <EXCLUDE>              Exclude filenames matching these LLVM regular expressions
+```
 
 ### perf и inspect
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `perf bench run` | `[-- <аргументы>]` | Запускает измерения и сохраняет результаты. |
-| `perf bench baseline` | `[-- <аргументы>]` | Сравнивает записанные измерения с именованной базой. Имя и параметры сравнения получает помощник бенчмарков. |
-| `perf bench report` | `[-- <аргументы>]` | Генерирует локальный отчёт по записанным измерениям. |
-| `perf bench prepare-report` | `[-- <аргументы>]` | Подготавливает зависимости генератора HTML-отчётов. |
-| `perf bench prepare` | `[-- <аргументы>]` | Готовит локальные данные и команду отправки для Bencher. |
-| `perf bench probe` | `[-- <аргументы>]` | Формирует запрос Bencher для проверки без публикации результатов. |
-| `perf bench publish` | `[-- <аргументы>]` | Отправляет подготовленные результаты в Bencher. Нужны параметры проекта и доступ к выбранному серверу. |
-| `perf profile capture` | `--binary`, `--pdb`, `--output`, `--wpr`, `--timeout`, `[-- <аргументы>]` | Записывает профиль Windows Performance Recorder для EXE либо передаёт WPR нативные аргументы. |
-| `perf profile report` | `[-- <аргументы>]` | Передаёт материалы профилирования обработчику отчётов. |
-| `perf optimize` | `<lto\|pgo\|spgo>`, `--profile`, `--target`, `--offline` | Собирает объявленную проектом цель оптимизации. Цель по умолчанию — `optimize-<режим>`. |
-| `inspect binary` | `<путь>` | Показывает заголовки, секции и импорты бинарного файла с помощью LLVM. Относительный путь отсчитывается от корня проекта. |
-| `inspect symbols` | `<путь>` | Показывает данные PDB или таблицу символов другого бинарного файла. Относительный путь отсчитывается от корня проекта. |
-| `inspect ir` | `--target`, `--profile`, `--offline` | Собирает цель проекта, которая выводит LLVM IR. Имя цели по умолчанию — `ir`. |
+Для бенчмарков объявляйте `kind "benchmark"` либо используйте поддерживаемый нативный сценарий. Команды подготовки, сравнения и публикации отчёта имеют отдельные предусловия. [Бенчмарки](../guides/benchmarking.md) · [Профилирование](../guides/profiling.md)
 
-Для записи процесса `--binary <EXE>` выбирает программу, `--pdb <PDB>` — её символы. По умолчанию используется одноимённый PDB рядом с EXE. `--output <новый каталог>` выбирает место для ETL, журналов и идентификаторов тестируемого бинарника, иначе создаётся каталог под `build/perf/`. `--wpr <EXE>` переопределяет найденный WPR. `--timeout <секунды>` ограничивает время работы программы. При вызове без `--binary` укажите нативные аргументы WPR после `--`. В форме с EXE эти аргументы получает программа.
+#### `perf`
 
-Для `perf bench` и `perf profile report` флаги помощника доступны через `-- --help` из зарегистрированного проекта. [Бенчмарки и Bencher](../guides/benchmarking.md) · [Профилирование](../guides/profiling.md) · [LTO и PGO](../guides/optimization.md)
+Run declared performance workloads
+
+```text
+Usage: almond perf [OPTIONS] <COMMAND>
+```
+
+#### `perf bench`
+
+List or run benchmark targets
+
+```text
+Usage: almond perf bench [OPTIONS] <COMMAND>
+```
+
+#### `perf bench list`
+
+List benchmark targets declared by the project
+
+```text
+Usage: almond perf bench list [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+      --filter <FILTER>                Select targets by name or glob
+```
+
+#### `perf bench run`
+
+Build and run matching benchmark targets
+
+```text
+Usage: almond perf bench run [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+      --filter <FILTER>                Select targets by name or glob
+```
+
+#### `perf bench baseline`
+
+Save a validated measurement series as an immutable named baseline
+
+```text
+Usage: almond perf bench baseline [OPTIONS] --series <SERIES> <NAME>
+
+Arguments:
+  <NAME>
+
+Options:
+      --series <SERIES>
+      --history <HISTORY>              [default: build/benchmarks/history]
+```
+
+#### `perf bench report`
+
+Write an offline HTML and JSON benchmark report
+
+```text
+Usage: almond perf bench report [OPTIONS] --series <SERIES> --output <OUTPUT>
+
+Options:
+      --series <SERIES>
+      --baseline <BASELINE>
+      --output <OUTPUT>
+```
+
+#### `perf bench prepare-report`
+
+Report the renderer available for local bench reports
+
+```text
+Usage: almond perf bench prepare-report [OPTIONS]
+```
+
+#### `perf bench prepare`
+
+Verify or download the pinned Bencher executable
+
+```text
+Usage: almond perf bench prepare [OPTIONS]
+
+Options:
+      --offline
+```
+
+#### `perf bench probe`
+
+Write a synthetic Bencher request without contacting a server
+
+```text
+Usage: almond perf bench probe [OPTIONS] --host <HOST> --output <OUTPUT>
+
+Options:
+      --host <HOST>
+      --output <OUTPUT>
+```
+
+#### `perf bench publish`
+
+Submit an explicit Google Benchmark result to a configured Bencher server
+
+```text
+Usage: almond perf bench publish [OPTIONS] --host <HOST> --project <PROJECT> --branch <BRANCH> --testbed <TESTBED> --raw <RAW>
+
+Options:
+      --host <HOST>
+      --project <PROJECT>
+      --branch <BRANCH>
+      --testbed <TESTBED>
+      --raw <RAW>
+```
+
+#### `perf profile`
+
+Record and analyze sampled Windows CPU profiles
+
+```text
+Usage: almond perf profile [OPTIONS] <COMMAND>
+```
+
+#### `perf profile capture`
+
+Record a workload with Windows Performance Recorder
+
+```text
+Usage: almond perf profile capture [OPTIONS] [-- <ARGUMENTS>...]
+
+Arguments:
+  [ARGUMENTS]...  Workload arguments, or explicit WPR arguments when --binary is absent
+
+Options:
+      --binary <BINARY>
+      --pdb <PDB>
+      --output <OUTPUT>
+      --wpr <WPR>
+      --wpr-profile <WPR_PROFILE>      Built-in WPR profile or an absolute .wprp path followed by !ProfileName [default: CPU]
+      --timeout <TIMEOUT>              [default: 600]
+```
+
+#### `perf profile report`
+
+Read a recorded ETL and export the sampled CPU stacks and thread waits
+
+```text
+Usage: almond perf profile report [OPTIONS] --record <RECORD> --output <OUTPUT>
+
+Options:
+      --record <RECORD>
+      --output <OUTPUT>
+      --xperf <XPERF>
+      --html
+```
+
+#### `perf optimize`
+
+Build a project's declared LTO or PGO workflow
+
+```text
+Usage: almond perf optimize [OPTIONS] <MODE> [-- <ARG>...]
+
+Arguments:
+  <MODE>    [possible values: lto, pgo, spgo]
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+```
+
+### inspect
+
+Бинарники, символы и IR требуют соответствующих локальных анализаторов. Для каждого вызова подготовьте путь к входному артефакту.
+
+#### `inspect`
+
+Inspect executable metadata, symbols or compiler IR
+
+```text
+Usage: almond inspect [OPTIONS] <COMMAND>
+```
+
+#### `inspect binary`
+
+Inspect executable headers, sections and imports
+
+```text
+Usage: almond inspect binary [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+```
+
+#### `inspect symbols`
+
+Inspect PDB metadata or native symbols
+
+```text
+Usage: almond inspect symbols [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>
+```
+
+#### `inspect ir`
+
+Build the native IR inspection target
+
+```text
+Usage: almond inspect ir [OPTIONS]
+
+Options:
+      --target <TARGET>                [default: ir]
+      --profile <PROFILE>
+      --offline
+```
+
+### quality
+
+Конфиги берутся из проекта, локальных настроек или явно переданных аргументов. При проверке отформатированности используйте режим, который проверяет изменение файлов, например `project check-lua --stylua <exe>` для Lua. [Настройки качества](almond-lua.md#инструменты-и-локальные-настройки)
+
+#### `quality`
+
+Run source formatters, linters and documentation tools
+
+```text
+Usage: almond quality [OPTIONS] <COMMAND>
+```
+
+#### `quality format`
+
+Check C++ source formatting
+
+```text
+Usage: almond quality format [OPTIONS]
+
+Options:
+      --fix                            Apply the formatter's changes to the source files
+```
+
+#### `quality lint`
+
+Check workspace-owned Lua, Python and Bazel definitions
+
+```text
+Usage: almond quality lint [OPTIONS]
+```
+
+#### `quality analyze`
+
+Run clang-tidy against the configured compilation database
+
+```text
+Usage: almond quality analyze [OPTIONS]
+
+Options:
+      --tool <TOOL>                    Analyzer to use [default: clang-tidy]
+      --database <DATABASE>            Existing compilation database or its directory
+      --profile <PROFILE>              Profile to prepare when exporting the compilation database
+      --target <TARGET>                Restrict the exported database to an exact target
+      --offline                        Prepare the selected profile from the local Conan cache
+```
+
+#### `quality docs`
+
+Generate API documentation using Doxygen
+
+```text
+Usage: almond quality docs [OPTIONS]
+
+Options:
+      --config <CONFIG>                Doxygen configuration, absolute or relative to the workspace
+```
 
 ### package
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `package create` | `--profile`, `--backend`, `--offline`, `--build-missing` | Собирает Conan-пакет по закреплённому графу, пишет `package.json` и `graph.json`. Требуются `conanfile.py`, действующий lock и кеш без активных Conan editable. |
-| `package verify` | `--profile`, `--backend`, `--offline`, `--consumer` | Выполняет `conan test` для уже созданного пакета с независимым потребителем. `--consumer <каталог>` обязателен. |
-| `package bundle` | `--profile`, `--backend`, `--offline` | Собирает архив кеша, потребительский lock, профили, runtime, символы и SBOM для уже созданного пакета. |
-| `package sbom` | `--profile`, `--backend`, `--offline` | Формирует ведомость CycloneDX для разрешённого и записанного графа пакета. |
-| `package replay` | `--profile`, `--backend`, `--offline`, `--consumer` | Восстанавливает пакетный кеш из подготовленной поставки и проверяет указанного потребителя. `--consumer <каталог>` обязателен. При восстановлении используется локальный архив. |
-| `package cache export` | `<архив>`, `--reference` | Экспортирует пакеты проектного Conan cache в архив. `--reference <шаблон>` задаёт Conan-шаблон, по умолчанию `*`. |
-| `package cache import` | `<архив>` | Загружает пакеты из архива в Conan cache проекта. |
+Упаковка использует Conan и выбранный backend. В managed учитываются поля `package` и рабочий backend, в native — проектный рецепт. Потребитель проверяется независимо от дерева проекта, когда выбран соответствующий сценарий. [Поставка Conan](../guides/conan-delivery.md)
 
-`package create` в управляемом проекте выбирает `package.backend` и отклоняет несовпадающий явный `--backend`. Остальные операции поставки по умолчанию также берут `package.backend`, допускают выбор включённого сборщика и используют артефакты соответствующей конфигурации. Выходы размещаются под `build/package/<ключ>`. [Поставка зависимостей](../guides/conan-delivery.md) · [Квалификация релиза](../qualification/release-qualification.md)
+#### `package`
+
+Create and test packages using the selected Conan graph
+
+```text
+Usage: almond package [OPTIONS] <COMMAND>
+```
+
+#### `package create`
+
+Build and publish the selected configuration into the local Conan cache
+
+```text
+Usage: almond package create [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --build-missing                  Allow Conan to build missing dependency binaries
+```
+
+#### `package verify`
+
+Run a standalone Conan test_package recipe against the package just created
+
+```text
+Usage: almond package verify [OPTIONS] --consumer <CONSUMER>
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --consumer <CONSUMER>
+```
+
+#### `package bundle`
+
+Bundle the recorded Conan binaries, locks, profiles, DLLs and symbols
+
+```text
+Usage: almond package bundle [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+```
+
+#### `package sbom`
+
+Write a CycloneDX SBOM from the package's recorded dependency graph
+
+```text
+Usage: almond package sbom [OPTIONS]
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+```
+
+#### `package replay`
+
+Restore a verified bundle into an isolated Conan cache, then compare the resolved binaries
+
+```text
+Usage: almond package replay [OPTIONS] --consumer <CONSUMER>
+
+Options:
+      --profile <PROFILE>
+      --backend <BACKEND>              [possible values: xmake, bazel]
+      --offline
+      --consumer <CONSUMER>            Conan consumer directory, relative to the workspace or absolute
+```
+
+#### `package cache`
+
+Transfer artifacts between Conan caches
+
+```text
+Usage: almond package cache [OPTIONS] <COMMAND>
+```
+
+#### `package cache export`
+
+Save a set of Conan references into an archive
+
+```text
+Usage: almond package cache export [OPTIONS] <ARCHIVE>
+
+Arguments:
+  <ARCHIVE>
+
+Options:
+      --reference <REFERENCE>          [default: *]
+```
+
+#### `package cache import`
+
+Restore a previously exported archive into the workspace's Conan cache
+
+```text
+Usage: almond package cache import [OPTIONS] <ARCHIVE>
+
+Arguments:
+  <ARCHIVE>
+```
+
+### release
+
+`requirements` выводит необходимую матрицу для указанной версии. `describe` связывает файл с версией CLI, хешем и исходным коммитом. `verify` проверяет квалификационные свидетельства. Публикация RC происходит по тегу GitHub Actions. [Выпуск из checkout](../development/setup.md#публикация-релиза-cli)
+
+#### `release`
+
+Inspect release provenance and required qualification evidence
+
+```text
+Usage: almond release [OPTIONS] <COMMAND>
+```
+
+#### `release requirements`
+
+Print the checks required by a release tag
+
+```text
+Usage: almond release requirements [OPTIONS] <TAG>
+
+Arguments:
+  <TAG>
+```
+
+#### `release describe`
+
+Hash a binary or release archive and bind it to a source commit
+
+```text
+Usage: almond release describe [OPTIONS] --artifact <ARTIFACT> --commit <COMMIT>
+
+Options:
+      --artifact <ARTIFACT>
+      --commit <COMMIT>
+```
+
+#### `release verify`
+
+Verify that all required evidence matches the release archive and commit
+
+```text
+Usage: almond release verify [OPTIONS] --tag <TAG> --artifact <ARTIFACT> --commit <COMMIT> --evidence <EVIDENCE>...
+
+Options:
+      --tag <TAG>
+      --artifact <ARTIFACT>
+      --commit <COMMIT>
+      --evidence <EVIDENCE>...         Files containing a schema version 1 evidence document
+```
 
 ### tool и qualify
 
-| Команда | Аргументы и флаги | Действие и условия |
-| --- | --- | --- |
-| `tool list` | — | Выводит имена и закреплённые версии утилит из манифеста. |
-| `tool run` | `--profile`, `--offline`, `<имя>`, `[-- <аргументы>]` | Запускает утилиту в контексте проекта. Укажите рабочие флаги до имени утилиты. Для Conan используется проектный кеш, для нативных операций Xmake и Bazel — подготовленные входы. |
-| `qualify list` | — | Перечисляет сценарии `verify_*.py` из найденного checkout. |
-| `qualify show` | `<сценарий>` | Выводит справку выбранного сценария, включая его собственные аргументы. |
-| `qualify run` | `<сценарий>`, `[-- <аргументы>]` | Запускает сценарий из checkout, сохраняет журнал и запись результата под `build/qualify/`. |
-| `qualify report` | — | Выводит существующие записи результатов под `build/qualify/`. |
+`tools` — видимый алиас `tool`. У `tool run` аргументы инструмента после `--` остаются отдельными. `tools luals` устанавливает редакторские декларации, конфигурация сохраняет пользовательские поля. [LuaLS](almond-lua.md#проверка-и-luals)
 
-Для нативных Bazel-команд сборки и запросов сначала выполните `deps sync --backend bazel` с тем же профилем. `--offline` у `tool run` применяется к подготовке Bazel со стороны Almond. Параметры работы дочерней программы передавайте после `--`. Нативные сценарии `qualify` требуют checkout с тестами. [Рабочая копия и проверка](../development/setup.md)
+#### `tool`
+
+Run workspace tools
+
+```text
+Usage: almond tool [OPTIONS] <COMMAND>
+```
+
+#### `tool list`
+
+List tool versions pinned for Windows
+
+```text
+Usage: almond tool list [OPTIONS]
+```
+
+#### `tool luals`
+
+Install LuaLS settings and Almond DSL declarations in the workspace
+
+```text
+Usage: almond tool luals [OPTIONS]
+```
+
+#### `tool run`
+
+Run an executable with the workspace as its working directory
+
+```text
+Usage: almond tool run [OPTIONS] <EXECUTABLE> [-- <ARG>...]
+
+Arguments:
+  <EXECUTABLE>  Executable name or path
+  [ARG]...      Arguments passed directly to the executable, after --
+
+Options:
+      --profile <PROFILE>              Activate the toolchain for this profile before running the executable
+      --timeout <TIMEOUT>              Time allowed for the process tree, in seconds [default: 900]
+```
+
+### qualify
+
+Команды используют checkout Almond Build с репозиторием сценариев. `list` и `show` показывают доступные имена и входы. `run` выбирает сценарий, `report` собирает результаты. [Квалификация](../README.md#результаты-квалификации)
+
+#### `qualify`
+
+Run or inspect test harnesses in an Almond Build checkout
+
+```text
+Usage: almond qualify [OPTIONS] <COMMAND>
+```
+
+#### `qualify list`
+
+List qualification harnesses available in this checkout
+
+```text
+Usage: almond qualify list [OPTIONS]
+```
+
+#### `qualify show`
+
+Show the selected harness's own options and requirements
+
+```text
+Usage: almond qualify show [OPTIONS] <SCENARIO>
+
+Arguments:
+  <SCENARIO>  Scenario ID from qualify list
+
+Options:
+      --python <PYTHON>                Python used by the repository's test harness
+```
+
+#### `qualify run`
+
+Execute a repository test harness and save its result receipt
+
+```text
+Usage: almond qualify run [OPTIONS] <SCENARIO> [-- <ARG>...]
+
+Arguments:
+  <SCENARIO>  Scenario ID from qualify list
+  [ARG]...    Arguments passed directly to the harness after --
+
+Options:
+      --python <PYTHON>                Python used by the repository's test harness
+```
+
+#### `qualify report`
+
+Read saved qualification receipts
+
+```text
+Usage: almond qualify report [OPTIONS]
+```
 
 ## Примеры
 
-Из каталога рядом с проектом `demo` получите справку, подготовьте Debug и запустите цель с двумя аргументами.
-
 ```powershell
-almond --workspace ./demo deps lock apply --help
-almond --workspace ./demo deps sync --profile debug
-almond --workspace ./demo build run --target demo -- --mode test
+almond ide generate visual-studio --targets editor assets
+almond ide generate rider --target-query "kind=executable,group=Tools/**"
+almond build run --profile release -- --verbose "arg with spaces"
+almond tool run bazel -- info output_base
 ```
 
-Из корня управляемого проекта с профилем `release`, `[launch.smoke]` и активной целью запуска экспортируйте solution и запустите цель с настройками из манифеста.
-
-```powershell
-$export = almond ide generate rider --launch smoke --solution-dir . | ConvertFrom-Json
-almond ide run --solution $export.solution --profile release
-```
-
-Из checkout Almond Build узнайте флаги проверки CLI перед запуском. [Квалификация CLI](../qualification/cli-qualification.md)
-
-```powershell
-almond qualify list
-almond qualify show cli
-```
+Цели в примерах должны быть объявлены в выбранном проекте. Выбор `--targets editor assets` используется в Xmake. С Bazel замените имена на метки вида `//tools:editor`. Кавычки передают значение с пробелами как один аргумент.
 
 ## Ограничения
 
-- `--help` описывает публичный синтаксис вашей установленной версии. Допустимость операции проверяется для конкретного проекта, профиля и сборщика.
-- Нативные сборки и IDE опираются на подготовленный Windows x64 тулчейн. Дополнительные режимы зависят от выбранного компилятора, SDK, CPU или GPU и инструментов диагностики.
-- С обновлением `almond.toml` могут измениться генерируемые определения, ключ подготовки и пути к артефактам. Проверяйте генерацию и актуальность решения перед повторным запуском.
-- Сетевой доступ и содержимое кеша определяют доступность закреплённых инструментов и пакетов. Первый запуск с `--offline` требует заполненных кешей или совместимых локальных установок. [Матрица Windows](../qualification/windows-qualification.md) · [Открытые проверки](../qualification/open-qualification.md)
+Windows положительно квалифицирован для отдельных связок MSVC и clang-cl и версий SDK. Операции native используют метаданные конкретного backend. Квалификация MSBuild не подтверждает поведение открытого окна IDE. В Windows-сценариях используйте отдельные рабочие каталоги для несовместимых профилей и сверяйте выбранное окружение с фактическим результатом команды. [Матрица](../qualification/build-qualification.md)

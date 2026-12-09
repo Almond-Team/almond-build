@@ -65,10 +65,9 @@ jobs:
         id: prepare
         run: python -B tools/quality.py prepare
       - name: Run Python unit tests
-        run: |
-          python tools/setup_dev.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & ./.venv/Scripts/python.exe -B -m unittest discover -s tests/unit -p 'test_*.py'
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src
+        run: python -B -m unittest discover -s tests/unit -p 'test_*.py'
       - name: Check C++ and module formatting
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: python -B tools/quality.py format --work build/q/fmt --offline --probe

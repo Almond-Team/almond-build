@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
 
-from verify_cli import ROOT, call
+from cli_support import ROOT, call
 
 
 SOURCES = {

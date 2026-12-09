@@ -6,8 +6,7 @@ import os
 from pathlib import Path
 from xml.etree import ElementTree
 
-from verify_cli import ROOT, call
-from verify_cli_migration import solution_projects
+from cli_support import ROOT, call, solution_projects
 from verify_rust_managed import APP, ARGUMENTS, export_recipes, ide_environment
 
 

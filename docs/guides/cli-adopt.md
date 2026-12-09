@@ -2,19 +2,19 @@
 
 ## Введение
 
-Оба примера используют существующую цель `vector_demo` с исходником `src/main.cpp`. Conan добавляет Eigen 5.0.1, а программа проверяет, что норма вектора `(3, 4)` равна пяти. Выполняйте шаги выбранного сборщика в корне его проекта. Понадобятся установленный `almond` и подготовленные MSVC, Windows SDK и LLVM. [Сборка и установка CLI](cli.md#сборка-и-установка-команды-almond-из-wheel)
+Оба примера используют существующую цель `vector_demo` с исходником `src/main.cpp`. Conan добавляет Eigen 5.0.1, а программа проверяет, что норма вектора `(3, 4)` равна пяти. Выполняйте шаги выбранного сборщика в корне его проекта. Понадобятся установленный `almond` и подготовленные MSVC, Windows SDK и LLVM. [Установка CLI](cli.md#установка)
 
-Обычный `almond project adopt` регистрирует существующие определения Conan и сборщика. Для нового проекта `almond project init` создаёт управляемый манифест по умолчанию. Новый проект с редактируемыми определениями можно создать командой `almond project init demo-native --native --backend xmake --cppstd 20 --kind app`. Чтобы передать существующие файлы под управление генератора, используйте отдельную миграцию с предварительным просмотром. [Миграция в управляемый режим](managed-project.md#инициализация-и-переход)
+Обычный `almond project adopt` регистрирует существующие определения Conan и сборщика. Для нового проекта `almond project init` создаёт управляемый манифест по умолчанию. Новый проект с редактируемыми определениями можно создать командой `almond project init demo-native --native --backend xmake --cppstd 20 --kind app`. При переходе с TOML на Lua команда миграции сохраняет нативный режим. [Переход с TOML](managed-project.md#инициализация-и-переход)
 
 ## Что делает `project adopt`
 
 1. Проверяет наличие рецепта Conan и файла выбранного сборщика. Для Xmake это `xmake.lua`, для Bazel — `MODULE.bazel`.
-2. Записывает `almond.toml` со сборщиком, стандартом, типом проекта и базовыми профилями. Для уже зарегистрированного проекта сверяет переданные параметры с конфигурацией. Дополняет правила игнорирования сгенерированных файлов.
+2. Записывает `almond.lua` со сборщиком, стандартом, типом проекта и базовыми профилями. Для уже зарегистрированного проекта сверяет переданные параметры с конфигурацией. Дополняет правила игнорирования сгенерированных файлов.
 3. Экспортирует интеграционный рецепт из установки CLI в локальный Conan-кеш проекта. Создаёт `conan.lock` по профилям проекта или проверяет существующий lock. Для Bazel создаёт или проверяет `MODULE.bazel.lock`.
 
-Файлы рецепта, цели и адаптеры подготовьте до вызова `adopt`. Сборку выполняет `almond build`. Команда устанавливает пакеты по lock и подготавливает профильные метаданные в `build/conan/`. В Git храните `almond.toml`, исходники, рецепт, файлы сборщика и lock-файлы. После обновления установки CLI сверяйте закреплённую ревизию `python_requires` с версией интеграционного рецепта.
+Файлы рецепта, цели и адаптеры подготовьте до вызова `adopt`. Сборку выполняет `almond build`. Команда устанавливает пакеты по lock и подготавливает профильные метаданные в `build/conan/`. В Git храните `almond.lua`, исходники, рецепт, файлы сборщика и lock-файлы. После обновления установки CLI сверяйте закреплённую ревизию `python_requires` с версией интеграционного рецепта.
 
-В этих примерах `requires` редактируется в `conanfile.py`. Чтобы передать управление требованиями CLI, подготовьте `almond-requires.json` с массивами `host` и `build`, прочитайте их в `requirements()` и `build_requirements()` и передайте `--manage-requirements` при `project adopt`. [Расположение шаблона управляемого Conan-рецепта](../development/setup.md#расположение-ресурсов)
+В этих примерах `requires` остаётся в `conanfile.py`. В `almond.lua` можно добавить профили, `solutionitems` и именованный запуск с точным именем цели или меткой. [Нативная схема и запуск](../reference/almond-lua.md#решение-и-запуск)
 
 ## Примеры
 
@@ -79,12 +79,9 @@ set_values("almond.conan.components", "eigen")
 target_end()
 ```
 
-**Шаг 3. Зарегистрируйте проект и запустите цель.** `env setup` покажет путь к Xmake. Добавьте его каталог в `PATH` текущего окна PowerShell.
+**Шаг 3. Зарегистрируйте проект и запустите цель.** Укажите `--xmake-path` при необходимости выбора локальной установки.
 
 ```powershell
-$tools = almond env setup --backend xmake --json | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw 'Almond toolchain setup failed' }
-$env:Path = "$(Split-Path -Parent $tools.tools.xmake.path);$env:Path"
 almond project adopt --backend xmake --cppstd 20 --kind app
 almond build run --target vector_demo --build-missing
 ```
@@ -112,12 +109,11 @@ class VectorDemo(ConanFile):
         integration.AlmondBazelDeps(self).generate()
 ```
 
-**Шаг 2. Добавьте адаптер Conan и совместимые патчи `rules_cc`.** Возьмите их из той же установки CLI. Переменная `$cliEnv` указывает на каталог Python-окружения из инструкции установки. Адаптер читает подготовленный CLI список пакетов для текущего профиля. Добавьте строку `build` в `.bazelignore`, чтобы Bazel пропускал локальные артефакты и кеши при поиске целей.
+**Шаг 2. Добавьте адаптер Conan и совместимые патчи `rules_cc`.** Для адаптера используйте checkout той же версии. Переменная `$almondCheckout` указывает на его корень. Патчи также входят в каталог `toolchain/bazel` архива Rust CLI. Адаптер читает подготовленный CLI список пакетов для текущего профиля. Добавьте строку `build` в `.bazelignore`, чтобы Bazel пропускал локальные артефакты и кеши при поиске целей.
 
 ```powershell
-$share = Join-Path $cliEnv 'share\almond-build'
-Copy-Item -LiteralPath (Join-Path $share 'templates\almond-conan.bzl.in') -Destination .\almond-conan.bzl
-Copy-Item -Path (Join-Path $share 'patches\rules_cc-*.patch') -Destination .
+Copy-Item -LiteralPath (Join-Path $almondCheckout 'resources\templates\almond-conan.bzl.in') -Destination .\almond-conan.bzl
+Copy-Item -Path (Join-Path $almondCheckout 'examples\qualification\builtin-bazel\rules_cc-*.patch') -Destination .
 ```
 
 **Шаг 3. Объявите Conan-репозиторий в `MODULE.bazel`.** Сохраните имя и версию своего модуля. Объедините существующие объявления `rules_cc`, `platforms` и `cc_configure` с настройками примера. Вызов `almond_package` связывает Bazel-репозиторий `@eigen` с пакетом Eigen из выбранного Conan-графа.
@@ -186,4 +182,4 @@ almond build run --target //:vector_demo --build-missing
 
 ## Ограничения
 
-Рецепт и файл сборщика должны существовать до вызова `project adopt`. Для повторного запуска без сети нужны кеш совместимых Conan-пакетов и, у Bazel, кеш сборщика и Bzlmod. При переходе в управляемый режим сначала запустите `project adopt --managed --manifest <файл>`, изучите план и примените указанный ID. [Синтаксис команд регистрации](../reference/cli.md#project)
+Рецепт и файл сборщика должны существовать до вызова `project adopt`. Для повторного запуска без сети нужны кеш совместимых Conan-пакетов и, у Bazel, кеш сборщика и Bzlmod. `--scaffold-only` регистрирует проект без немедленной подготовки инструментов и пакетов. `--manifest-format toml` позволяет создать файл прежнего формата для сценария совместимости. [Синтаксис команд регистрации](../reference/cli.md#project)

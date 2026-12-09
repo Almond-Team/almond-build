@@ -9,8 +9,7 @@ import subprocess
 from pathlib import Path
 from xml.etree import ElementTree
 
-from verify_cli import ROOT, call, write_package
-from verify_cli_migration import solution_projects
+from cli_support import ROOT, call, solution_projects, write_package
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cli-migration"

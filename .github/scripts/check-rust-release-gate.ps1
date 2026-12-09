@@ -39,6 +39,14 @@ $data.checks = @(
 )
 $first = $data.checks[0]
 $results = @(Test-Gate 'synthetic-complete')
+$complete = $data.checks
+$data.checks += @(
+    foreach ($id in @('rider', 'visual-studio')) {
+        @{id=$id; status='fail'; environment='synthetic'; method='CI gate test'; receipt=''; receipt_sha256=''}
+    }
+)
+$results += Test-Gate 'optional-ide-failed'
+$data.checks = $complete
 $data.checks = @($data.checks | Select-Object -Skip 1)
 $results += Test-Gate 'absent' "missing or incomplete release checks: $($first.id)"
 $data.checks = @($first) + $data.checks
@@ -50,6 +58,9 @@ $results += Test-Gate 'incomplete' "missing or incomplete release checks: $($fir
 $first.method = 'CI gate test'
 $data.archive_sha256 = '0' * 64
 $results += Test-Gate 'different-archive' 'release evidence targets a different schema, commit or archive checksum'
+$data.archive_sha256 = $env:ARCHIVE_SHA
+$data.commit = '0' * 40
+$results += Test-Gate 'different-commit' 'release evidence targets a different schema, commit or archive checksum'
 @{commit=$env:SOURCE_SHA; archive_sha256=$env:ARCHIVE_SHA; synthetic_checks=$true; cases=$results} |
     ConvertTo-Json -Depth 6 | Set-Content 'build/rc/out/gate-contract.json' -Encoding utf8
 

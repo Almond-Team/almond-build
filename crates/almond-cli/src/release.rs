@@ -24,8 +24,6 @@ const RC: &[&str] = &[
     "native-bazel-clang-cl",
     "package-conan",
     "migration",
-    "visual-studio",
-    "rider",
     "clean-windows-runtime",
 ];
 
@@ -315,6 +313,33 @@ mod tests {
         assert!(read_evidence(&path).is_err());
         fs::remove_file(&receipt).unwrap();
         assert!(read_evidence(&path).is_err());
+    }
+
+    #[test]
+    fn rc_gate_accepts_missing_or_unsuccessful_interactive_ide_checks() {
+        let (_, required) = requirements("v1.0.0-rc.2").unwrap();
+        let commit = "a".repeat(40);
+        let checksum = "b".repeat(64);
+        let automated: Vec<_> = required
+            .iter()
+            .copied()
+            .filter(|id| !matches!(*id, "visual-studio" | "rider"))
+            .collect();
+
+        let evidence = document(&automated, "pass");
+        assert!(verify_evidence(&commit, &checksum, &required, [Ok(evidence)]).is_ok());
+        assert!(
+            verify_evidence(
+                &commit,
+                &checksum,
+                &required,
+                [
+                    Ok(document(&automated, "pass")),
+                    Ok(document(&["visual-studio", "rider"], "fail")),
+                ]
+            )
+            .is_ok()
+        );
     }
 
     #[test]

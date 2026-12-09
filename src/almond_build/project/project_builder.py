@@ -11,7 +11,6 @@ from almond_build.integrations.conan_graph import profiles, read_json, run_logge
 from .managed_guard import SELECTION, verify_prepared
 from .managed_model import resolve_model
 from .project_dependencies import export_integration, option_arguments, project_conan, remote_arguments, sync_vendor
-from .project_templates import bazel_repository
 from .tool_settings import bazel_flags, xmake_flags
 from almond_build.integrations.tools import DEFAULT_MANIFEST, bazel_command, find_tool, project_tools, read_manifest
 from almond_build.integrations.windows import SetupError
@@ -67,7 +66,8 @@ def install_dependencies(project, prepared, *, offline=False, build_missing=Fals
         for node in json.loads(result.stdout)["graph"]["nodes"].values():
             if node["recipe"] == "Consumer" or node["context"] != "host" or not node.get("package_folder"):
                 continue
-            _, repository = bazel_repository(node)
+            properties = node.get("cpp_info", {}).get("root", {}).get("properties") or {}
+            repository = properties.get("bazel_repository_name") or node["name"]
             build_file = metadata / repository / "BUILD.rules_cc.bazel"
             if build_file.is_file():
                 packages[repository] = {"package_folder": node["package_folder"], "build_file": str(build_file)}

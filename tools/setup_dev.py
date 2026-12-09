@@ -1,4 +1,4 @@
-"""Prepare the local editable Almond Build installation."""
+"""Prepare the local Conan environment for qualification tools."""
 
 import json
 import os
@@ -66,13 +66,14 @@ def main():
         else:
             venv.EnvBuilder(with_pip=True).create(environment)
 
-        subprocess.run([python, "-I", "-m", "pip", "install", "-e", root], check=True)
+        manifest = root / "resources/config/windows-tools.json"
+        conan = json.loads(manifest.read_text(encoding="utf-8"))["tools"]["conan"]["version"]
+        subprocess.run([python, "-I", "-m", "pip", "install", f"conan=={conan}"], check=True)
         subprocess.run([python, "-I", "-m", "pip", "check"], check=True)
-        subprocess.run([python, "-I", "-m", "almond_build.cli", "--version"], check=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"setup_dev: {error}", file=sys.stderr)
         return 1
-    print(f"Development Python: {python}")
+    print(f"Conan environment Python: {python}")
     return 0
 
 

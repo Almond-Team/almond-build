@@ -10,7 +10,7 @@ import threading
 import time
 from pathlib import Path
 
-from verify_cli import ROOT, call
+from cli_support import ROOT, call
 
 
 def atomic_save(path, contents):

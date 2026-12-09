@@ -3,6 +3,7 @@ name: Qualify and publish Almond Rust CLI
 on:
   push:
     branches: ['codex/qualify-rc/**']
+    tags: ['v1.0.0-rc.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -20,7 +21,7 @@ on:
         type: string
         default: '1'
       evidence_run:
-        description: Workflow run containing the almond-release-manual-evidence artifact.
+        description: Optional RC reports. Required platform evidence for v1.0.0.
         type: string
 
 permissions:
@@ -28,11 +29,13 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-rust-cli-${{ inputs.tag || github.sha }}
+  group: release-rust-cli-${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || github.sha }}
 
 jobs:
   bundle:
-    if: github.event_name == 'push' || !inputs.publish
+    if: >-
+      (github.event_name == 'push' && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && !inputs.publish)
     name: Build exact Windows x64 archive
     runs-on: windows-2025
     timeout-minutes: 30
@@ -61,7 +64,7 @@ jobs:
       - name: Collect binary, licenses, and identity
         id: bundle
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || (github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name) || '' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -71,7 +74,7 @@ jobs:
           $version = $package.version
           $binary = (Resolve-Path target/x86_64-pc-windows-msvc/release/almond.exe).Path
           if ((& $binary --version) -cne "almond $version") { throw 'Binary version differs from Cargo.' }
-          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'branch') {
               $candidate = $env:GITHUB_REF_NAME.Split('/')[-1]
               if ($candidate -cnotmatch '^1\.0\.0-rc\.[1-9][0-9]*$' -or $candidate -cne $version) {
                   throw 'The qualification branch must end in the exact Cargo prerelease version.'
@@ -116,8 +119,10 @@ jobs:
           try {
               $env:PATH = Join-Path $env:SystemRoot 'System32'
               if ((& $packed --version) -cne "almond $version") { throw 'The downloaded executable failed to start.' }
+              & $packed --help | Out-Null
               & $packed --workspace $extracted project init smoke --scaffold-only
               & $packed --workspace (Join-Path $extracted 'smoke') project info
+              & $packed --workspace (Join-Path $extracted 'smoke') project check-lua
               & $packed --workspace (Join-Path $extracted 'smoke') tools luals
           } finally {
               $env:PATH = $previous
@@ -271,15 +276,25 @@ jobs:
           if-no-files-found: warn
 
   gate:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [bundle, qualify, clean-runtime]
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'push' && github.ref_type == 'tag' &&
+        needs.bundle.result == 'success' && needs.qualify.result == 'success' &&
+        needs.clean-runtime.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: windows-2025
     timeout-minutes: 10
     outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      candidate-run: ${{ steps.source.outputs.candidate-run }}
+      candidate-attempt: ${{ steps.source.outputs.candidate-attempt }}
       prerelease: ${{ steps.gate.outputs.prerelease }}
       commit: ${{ steps.gate.outputs.commit }}
       sha256: ${{ steps.gate.outputs.sha256 }}
     steps:
-      - name: Require existing runs with archive and external evidence
+      - name: Select a qualified archive and release tag
+        id: source
         env:
           CANDIDATE_RUN: ${{ inputs.candidate_run }}
           CANDIDATE_ATTEMPT: ${{ inputs.candidate_attempt }}
@@ -289,31 +304,46 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          if ($env:TAG -notmatch '^v1\.0\.0(-rc\.[1-9][0-9]*)?$') { throw 'Set an existing Rust release tag.' }
-          foreach ($value in @($env:CANDIDATE_RUN, $env:CANDIDATE_ATTEMPT, $env:EVIDENCE_RUN)) {
-              if ($value -notmatch '^[1-9][0-9]*$') { throw 'Set the qualification run, attempt and manual evidence run IDs.' }
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+              $tag = $env:GITHUB_REF_NAME
+              $candidateRun = $env:GITHUB_RUN_ID
+              $candidateAttempt = $env:GITHUB_RUN_ATTEMPT
+          } else {
+              $tag = $env:TAG
+              $candidateRun = $env:CANDIDATE_RUN
+              $candidateAttempt = $env:CANDIDATE_ATTEMPT
           }
-          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN/attempts/$env:CANDIDATE_ATTEMPT" | ConvertFrom-Json
-          if ($run.conclusion -ne 'success' -or $run.path -notmatch '^\.github/workflows/release-rust-cli\.yml$') {
-              throw 'The selected run must be a successful Rust CLI qualification.'
+          if ($tag -cnotmatch '^v1\.0\.0(-rc\.[1-9][0-9]*)?$') { throw 'Set an existing Rust release tag.' }
+          if ($tag -ceq 'v1.0.0' -and !$env:EVIDENCE_RUN) { throw 'Stable releases require an external evidence run.' }
+          if ($env:EVIDENCE_RUN -and $env:EVIDENCE_RUN -notmatch '^[1-9][0-9]*$') { throw 'Invalid external evidence run ID.' }
+          if ($candidateRun -notmatch '^[1-9][0-9]*$' -or $candidateAttempt -notmatch '^[1-9][0-9]*$') {
+              throw 'Set the qualification run and attempt IDs.'
           }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+              $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$candidateRun/attempts/$candidateAttempt" | ConvertFrom-Json
+              if ($run.conclusion -ne 'success' -or $run.path -notmatch '^\.github/workflows/release-rust-cli\.yml$') {
+                  throw 'The selected run must be a successful Rust CLI qualification.'
+              }
+          }
+          "tag=$tag", "candidate-run=$candidateRun", "candidate-attempt=$candidateAttempt" >> $env:GITHUB_OUTPUT
       - uses: actions/checkout@v7
         with:
-          ref: ${{ format('refs/tags/{0}', inputs.tag) }}
+          ref: ${{ format('refs/tags/{0}', steps.source.outputs.tag) }}
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: almond-rust-archive-${{ inputs.candidate_attempt }}
-          run-id: ${{ inputs.candidate_run }}
+          name: almond-rust-archive-${{ steps.source.outputs.candidate-attempt }}
+          run-id: ${{ steps.source.outputs.candidate-run }}
           github-token: ${{ github.token }}
           path: build/rc/archive
       - uses: actions/download-artifact@v8
         with:
-          pattern: almond-rust-evidence-*-${{ inputs.candidate_attempt }}
-          run-id: ${{ inputs.candidate_run }}
+          pattern: almond-rust-evidence-*-${{ steps.source.outputs.candidate-attempt }}
+          run-id: ${{ steps.source.outputs.candidate-run }}
           github-token: ${{ github.token }}
           path: build/rc/automated
       - uses: actions/download-artifact@v8
+        if: inputs.evidence_run != ''
         with:
           name: almond-release-manual-evidence
           run-id: ${{ inputs.evidence_run }}
@@ -321,20 +351,21 @@ jobs:
           path: build/rc/manual
       - id: gate
         env:
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.source.outputs.tag }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $archive = 'build/rc/archive/almond-windows-x64.zip'
           Expand-Archive -LiteralPath $archive -DestinationPath build/rc/gate
-          $files = @(Get-ChildItem -LiteralPath build/rc/automated, build/rc/manual -Recurse -Filter '*evidence.json' -File | ForEach-Object FullName)
+          $directories = @('build/rc/automated')
+          if (Test-Path -LiteralPath 'build/rc/manual') { $directories += 'build/rc/manual' }
+          $files = @(Get-ChildItem -LiteralPath $directories -Recurse -Filter '*evidence.json' -File | ForEach-Object FullName)
           $files += (Resolve-Path build/rc/archive/bundle-evidence.json).Path
           $commit = (git rev-parse HEAD).Trim()
           $gate = & build/rc/gate/almond.exe release verify --tag $env:TAG --commit $commit --artifact $archive --evidence @files | ConvertFrom-Json
           "prerelease=$($gate.prerelease.ToString().ToLowerInvariant())", "commit=$commit", "sha256=$($gate.sha256)" >> $env:GITHUB_OUTPUT
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -344,15 +375,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: almond-rust-archive-${{ inputs.candidate_attempt }}
-          run-id: ${{ inputs.candidate_run }}
+          name: almond-rust-archive-${{ needs.gate.outputs.candidate-attempt }}
+          run-id: ${{ needs.gate.outputs.candidate-run }}
           github-token: ${{ github.token }}
           path: candidate
       - name: Publish the qualified archive
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ needs.gate.outputs.tag }}
           COMMIT: ${{ needs.gate.outputs.commit }}
           ARCHIVE_SHA: ${{ needs.gate.outputs.sha256 }}
           PRERELEASE: ${{ needs.gate.outputs.prerelease }}

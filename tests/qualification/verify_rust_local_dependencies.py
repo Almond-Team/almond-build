@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from verify_cli import ROOT, call, write_package
+from cli_support import ROOT, call, write_package
 
 
 def verify(args):

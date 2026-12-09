@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from verify_cli import ROOT, call
+from cli_support import ROOT, call
 
 
 HOOK = '''

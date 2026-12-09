@@ -1,13 +1,11 @@
 """Verify tool configuration independently of the installed toolchain."""
 
-import argparse
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from almond_build.commands import cli_quality
 from almond_build.project.project_config import Project
 from almond_build.project.tool_settings import ToolSettings, xmake_flags
 
@@ -33,9 +31,7 @@ class ToolSettingsTest(unittest.TestCase):
         (self.root / "almond.local.toml").write_text(source, encoding="utf-8")
 
     def test_explicit_config_precedes_project_and_fallback(self):
-        parser = argparse.ArgumentParser()
-        cli_quality.register(parser.add_subparsers())
-        explicit = parser.parse_args(["quality", "docs", "--config", "explicit.doxy"]).config
+        explicit = Path("explicit.doxy")
         self.write_project('\n[quality]\ndoxygen_config = "configs/project.doxy"\n')
         settings = Project.load(self.root).tools
         field = "quality.doxygen_config"

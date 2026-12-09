@@ -2,7 +2,7 @@
 
 ## Среда и объём проверки
 
-Проверки выполнялись на отдельных копиях [квалификационного Almond Math](../../examples/qualification/managed-almond-math/almond.toml) под `build/q/`. Использовались Windows x64, MSVC 19.52, SDK 10.0.26100.0, Conan 2.34.0, Xmake 3.1.2 и Bazel 9.2.0. Команды для повторения находятся в [verify_managed_manifest.py](../../tests/qualification/verify_managed_manifest.py).
+Проверки выполнялись на отдельных копиях [квалификационного Almond Math](../../examples/qualification/managed-almond-math/almond.toml) под `build/q/`. Использовались Windows x64, MSVC 19.52, SDK 10.0.26100.0, Conan 2.34.0, Xmake 3.1.2 и Bazel 9.2.0. Команды для повторения находятся в [verify_managed_manifest.py](https://github.com/Almond-Team/almond-build/blob/b691aa5f3f7f113413aa9b8e6bae3158369a70f8/tests/qualification/verify_managed_manifest.py).
 
 ## Результаты
 
@@ -34,7 +34,7 @@
 
 После изменения манифеста или объявления профиля выполните `almond project generate`, затем повторите `almond ide generate <ide>`. Решение включает все объявленные конфигурации выбранного сборщика. Параметры запуска можно задать при генерации через `--working-dir` и `--run-arg`.
 
-Из корня checkout просмотрите аргументы сценария и укажите отдельный рабочий каталог. [Скрипт проверки](../../tests/qualification/verify_managed_manifest.py)
+Из checkout версии с Python CLI просмотрите аргументы исторического сценария и укажите отдельный рабочий каталог. [Скрипт проверки](https://github.com/Almond-Team/almond-build/blob/b691aa5f3f7f113413aa9b8e6bae3158369a70f8/tests/qualification/verify_managed_manifest.py)
 
 ```powershell
 almond qualify show managed-manifest

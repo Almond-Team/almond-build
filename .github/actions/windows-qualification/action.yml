@@ -50,21 +50,7 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         $manifest = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
-        $conanRequirement = "conan==$($manifest.tools.conan.version)"
-        if ($env:LEGACY_PROFILES -eq 'true') {
-          $requirementsJson = @'
-        import json
-        import tomllib
-        from pathlib import Path
-
-        with Path("pyproject.toml").open("rb") as stream:
-            print(json.dumps(tomllib.load(stream)["project"]["dependencies"]))
-        '@ | python -
-          if ($conanRequirement -cnotin ($requirementsJson | ConvertFrom-Json)) {
-            throw "resources/config/windows-tools.json selects $conanRequirement. The same pin is required in pyproject.toml."
-          }
-        }
-        python -m pip install $conanRequirement
+        python -m pip install "conan==$($manifest.tools.conan.version)"
         if ($env:LEGACY_PROFILES -ne 'true' -and $env:CELL_COMPILER -eq 'msvc') { exit 0 }
 
         $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue

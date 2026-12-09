@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from verify_cli import ROOT, call
+from cli_support import ROOT, call
 from verify_rust_managed import ARGUMENTS, create_workspace, export_recipes
 
 
