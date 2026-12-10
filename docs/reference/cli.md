@@ -13,7 +13,7 @@ Rust CLI подготавливает инструменты Windows, разре
 | `-h`, `--help`, `help` | Справка текущей команды, группы или корня. |
 | `-V`, `--version` | Версия CLI. |
 | `--workspace <DIR>` | Каталог начала поиска манифеста. По умолчанию текущий каталог. Для init и adopt также база относительного назначения, для qualify — начало поиска checkout. |
-| `--format <FORMAT>` | `human`, `json`, `ndjson`. Если флаг опущен, выводится исходный JSON результата. |
+| `--format <FORMAT>` | `human`, `json`, `ndjson`. Без флага CLI выбирает `human`, когда stdout подключён к терминалу. При перенаправлении сохраняется исходный JSON результата. |
 | `--color <WHEN>` | `auto` по умолчанию, `always`, `never`. Применяется к human. |
 | `--non-interactive` | Отключает взаимодействие с дочерними инструментами. |
 | `--conan-path`, `--xmake-path`, `--bazel-path`, `--clang-cl-path` | Путь к исполняемому файлу. Для Bazel допускается Bazelisk или закреплённый Bazel. |
@@ -25,10 +25,13 @@ Rust CLI подготавливает инструменты Windows, разре
 
 | Режим | Успех | Ошибка |
 | --- | --- | --- |
-| Без `--format` | JSON результата в stdout, без оболочки событий | Диагностика в stderr |
+| Без `--format`, stdout в терминале | Тот же вывод, что у `human` | Код диагностики и текст в stderr |
+| Без `--format`, stdout в пайпе, файле или захвачен процессом | JSON результата в stdout, без оболочки событий | Диагностика в stderr |
 | `human` | Читаемый статус и поля результата в stdout, сообщения о прогрессе в терминальном stderr | Код диагностики и текст в stderr |
 | `json` | Один объект `operation_finished` в stdout | Один объект ошибки в stdout |
 | `ndjson` | Отдельный JSON-объект на каждой строке stdout. Обычно начало и окончание операции, для watch также промежуточные события | Событие ошибки в stdout. Ошибка разбора может возникнуть до стартового события |
+
+Явный `--format` имеет приоритет. Например, `almond project info | ConvertFrom-Json` сохраняет поля вроде `name` на верхнем уровне. С `--format json` это поле находится внутри `result`, включая запуск из терминала.
 
 Машинное событие имеет `schema_version` (сейчас 1), `event`, `operation`, `task_id` (общий для связанных событий), `target`, `status`, `diagnostic_code`, `diagnostic`, `artifacts` и `result`. Отсутствующая цель и диагностика могут быть `null`. В `artifacts` помещаются найденные пути результата, в `result` — полезная нагрузка или сведения о сбое. ANSI в машинном потоке отсутствует. Вывод дочерних операций сохраняется отдельно, в том числе в путях из отчёта. Для запуска из CI задайте `--non-interactive` явно.
 
@@ -143,6 +146,8 @@ Options:
           Prepare locks from cached inputs and installed tools
       --scaffold-only
           Write project files and defer toolchain preparation until the first build
+      --with <NAME>
+          Enable an optional workspace integration. Repeat for multiple integrations [possible values: agents, graphify, openspec]
       --managed
           Create a project whose targets are declared in almond.lua
       --native
@@ -176,6 +181,8 @@ Options:
           Prepare locks from cached inputs and installed tools
       --scaffold-only
           Write project files and defer toolchain preparation until the first build
+      --with <NAME>
+          Enable an optional workspace integration. Repeat for multiple integrations [possible values: agents, graphify, openspec]
 ```
 
 #### `project migrate`
@@ -287,6 +294,19 @@ Options:
 #### `project feature`
 
 Inspect or enable optional project integrations
+
+При `project init` и `project adopt` повторите `--with <NAME>` для каждой интеграции. Это работает и с `--scaffold-only`. Для уже зарегистрированного проекта есть та же настройка через `project feature enable <NAME>`.
+
+| Имя | Действие |
+| --- | --- |
+| `agents` | Создаёт `AGENTS.md`, если файл отсутствует. |
+| `graphify` | Создаёт или дополняет `.graphifyignore`. Индекс строит отдельно установленный Graphify. |
+| `openspec` | Запускает `openspec init --tools codex` через установленный OpenSpec, если в проекте ещё нет его конфигурации. |
+
+```powershell
+almond project init demo --scaffold-only --with agents --with graphify
+almond project adopt existing --scaffold-only --with openspec
+```
 
 ```text
 Usage: almond project feature [OPTIONS] <COMMAND>

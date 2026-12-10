@@ -82,7 +82,7 @@ almond ide generate visual-studio --database build/compile_commands.json
 
 `almond <группа> <команда> --help` показывает синтаксис выбранной команды. [Все команды и флаги](docs/reference/cli.md) · [Пошаговое руководство по CLI](docs/guides/cli.md)
 
-Для автоматизации используйте `--format json` или `--format ndjson`, для терминала — `--format human`. Без флага команда возвращает JSON результата. [Форматы и коды возврата](docs/reference/cli.md#форматы-результатов-и-коды-возврата)
+По умолчанию терминал получает читаемый вывод, а пайп или файл — JSON результата. Для версионированных событий автоматизация может явно выбрать `--format json` или `--format ndjson`. [Форматы и коды возврата](docs/reference/cli.md#форматы-результатов-и-коды-возврата)
 
 ### Extensions
 

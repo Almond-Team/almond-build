@@ -75,8 +75,22 @@ pub fn add_ignore(root: &Path, project: &ProjectSpec, check: bool) -> Result<Val
 
 pub fn feature(root: &Path, project: &ProjectSpec, command: Feature) -> Result<Value> {
     if let Feature::Enable { name, openspec } = command {
-        let cancellation = Cancellation::from_console()?;
-        let _guard = crate::build::workspace_lock(root, &cancellation)?;
+        enable_features(root, &project.name, &[name], openspec.as_deref())?;
+    }
+    Ok(
+        json!({"agents": root.join("AGENTS.md").is_file(), "graphify": root.join(".graphifyignore").is_file(), "openspec": has_openspec(root)}),
+    )
+}
+
+pub(crate) fn enable_features(
+    root: &Path,
+    project_name: &str,
+    integrations: &[Integration],
+    openspec: Option<&Path>,
+) -> Result<()> {
+    let cancellation = Cancellation::from_console()?;
+    let _guard = crate::build::workspace_lock(root, &cancellation)?;
+    for name in integrations {
         match name {
             Integration::Agents => {
                 let path = root.join("AGENTS.md");
@@ -84,7 +98,7 @@ pub fn feature(root: &Path, project: &ProjectSpec, command: Feature) -> Result<V
                     let mut staged = tempfile::NamedTempFile::new_in(root)?;
                     staged.write_all(
                         include_str!("../../../resources/templates/AGENTS.md.in")
-                            .replace("@PROJECT_NAME@", &project.name)
+                            .replace("@PROJECT_NAME@", project_name)
                             .as_bytes(),
                     )?;
                     staged.persist_noclobber(path)?;
@@ -99,14 +113,13 @@ pub fn feature(root: &Path, project: &ProjectSpec, command: Feature) -> Result<V
             }
             Integration::Openspec if !has_openspec(root) => {
                 let mut args = Vec::new();
-                let executable = if let Some(script) = openspec
-                    .as_deref()
-                    .filter(|path| path.extension() == Some(OsStr::new("js")))
+                let executable = if let Some(script) =
+                    openspec.filter(|path| path.extension() == Some(OsStr::new("js")))
                 {
                     args.push(dunce::canonicalize(root.join(script))?.into_os_string());
                     process::find_executable(OsStr::new("node"), root)?
                 } else {
-                    let path = openspec.as_deref().unwrap_or_else(|| Path::new("openspec"));
+                    let path = openspec.unwrap_or_else(|| Path::new("openspec"));
                     process::find_executable(path.as_os_str(), root)?
                 };
                 args.extend(["init".into(), "--tools".into(), "codex".into()]);
@@ -130,9 +143,7 @@ pub fn feature(root: &Path, project: &ProjectSpec, command: Feature) -> Result<V
             Integration::Openspec => {}
         }
     }
-    Ok(
-        json!({"agents": root.join("AGENTS.md").is_file(), "graphify": root.join(".graphifyignore").is_file(), "openspec": has_openspec(root)}),
-    )
+    Ok(())
 }
 
 pub fn add_profile(root: &Path, project: &ProjectSpec, options: AddProfile) -> Result<Value> {

@@ -14,6 +14,10 @@ pub enum Format {
     Ndjson,
 }
 
+fn effective_format(requested: Option<Format>, stdout_is_terminal: bool) -> Option<Format> {
+    requested.or(stdout_is_terminal.then_some(Format::Human))
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum Color {
     #[default]
@@ -103,7 +107,7 @@ impl Output {
         color: Color,
         operation: &'static str,
     ) -> io::Result<()> {
-        self.format = format;
+        self.format = effective_format(format, io::stdout().is_terminal());
         self.color = color;
         self.operation = operation;
         if self.format == Some(Format::Ndjson) {
@@ -341,4 +345,19 @@ fn paths(result: &Value) -> BTreeMap<&str, &str> {
             .map(|file| (name, file))
     })
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Format, effective_format};
+
+    #[test]
+    fn terminal_detection_only_applies_without_an_explicit_format() {
+        assert!(effective_format(None, true) == Some(Format::Human));
+        assert!(effective_format(None, false).is_none());
+        for format in [Format::Human, Format::Json, Format::Ndjson] {
+            assert!(effective_format(Some(format), true) == Some(format));
+            assert!(effective_format(Some(format), false) == Some(format));
+        }
+    }
 }

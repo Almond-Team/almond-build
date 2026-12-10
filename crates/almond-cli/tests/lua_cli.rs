@@ -568,6 +568,14 @@ fn explicit_json_formats_preserve_parse_errors_and_event_correlation() {
     assert_eq!(event["diagnostic_code"], "ALMOND-CLI-ARGUMENT");
 
     fs::write(temp.path().join("almond.lua"), MANAGED).unwrap();
+    let captured = report(call(temp.path(), &["project", "info"]));
+    assert_eq!(captured["name"], "almond-migration-managed");
+    assert!(captured.get("schema_version").is_none());
+    let json = report(call(temp.path(), &["--format", "json", "project", "info"]));
+    assert_eq!(json["schema_version"], 1);
+    assert_eq!(json["event"], "operation_finished");
+    assert_eq!(json["result"], captured);
+
     let result = call(
         temp.path(),
         &["--format", "ndjson", "--non-interactive", "project", "info"],
@@ -584,7 +592,7 @@ fn explicit_json_formats_preserve_parse_errors_and_event_correlation() {
     assert_eq!(events[1]["event"], "operation_finished");
     assert_eq!(events[0]["task_id"], events[1]["task_id"]);
     assert_eq!(events[1]["operation"], "project.info");
-    assert_eq!(events[1]["result"]["name"], "almond-migration-managed");
+    assert_eq!(events[1]["result"], captured);
 }
 
 #[test]
@@ -813,4 +821,49 @@ fn init_retains_the_existing_mode_and_supports_explicit_toml() {
     );
     let repeated = report(call(&native, &["project", "init", "--scaffold-only"]));
     assert_eq!(repeated["native"], true);
+}
+
+#[test]
+fn init_and_adopt_accept_repeated_integrations_with_scaffold_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let native = root.join("native");
+    fs::create_dir(&native).unwrap();
+    fs::write(native.join("conanfile.txt"), "[requires]\n").unwrap();
+    fs::write(native.join("xmake.lua"), "-- existing native project\n").unwrap();
+
+    for (command, name) in [("init", "managed"), ("adopt", "native")] {
+        let project = root.join(name);
+        fs::create_dir_all(project.join("openspec")).unwrap();
+        let config = project.join("openspec/config.yaml");
+        fs::write(&config, "schema: spec-driven\n").unwrap();
+        let args = [
+            "project",
+            command,
+            name,
+            "--scaffold-only",
+            "--with",
+            "agents",
+            "--with",
+            "graphify",
+            "--with",
+            "openspec",
+        ];
+        let created = report(call(root, &args));
+        assert_eq!(created["prepared"], false);
+        assert_eq!(
+            report(call(&project, &["project", "feature", "status"])),
+            serde_json::json!({"agents": true, "graphify": true, "openspec": true})
+        );
+        assert!(project.join(".graphifyignore").is_file());
+        let agents = project.join("AGENTS.md");
+        assert!(agents.is_file());
+        fs::write(&agents, "# Project instructions\n").unwrap();
+        report(call(root, &args));
+        assert_eq!(
+            fs::read_to_string(agents).unwrap(),
+            "# Project instructions\n"
+        );
+        assert_eq!(fs::read_to_string(config).unwrap(), "schema: spec-driven\n");
+    }
 }

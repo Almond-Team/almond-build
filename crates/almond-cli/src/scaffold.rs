@@ -1,5 +1,6 @@
 use crate::manifest;
 use crate::model::Backend;
+use crate::project_edit::{self, Integration};
 use crate::settings::{Tool, ToolPaths};
 use crate::storage::workspace_directory;
 use clap::{Args, ValueEnum};
@@ -51,6 +52,9 @@ pub struct Settings {
     /// Write project files and defer toolchain preparation until the first build.
     #[arg(long)]
     scaffold_only: bool,
+    /// Enable an optional workspace integration. Repeat for multiple integrations.
+    #[arg(long = "with", value_name = "NAME")]
+    integrations: Vec<Integration>,
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq)]
@@ -118,6 +122,9 @@ fn register(
     tools: ToolPaths,
 ) -> Result<Report> {
     let mut report = create(start, &settings, mode, initialize, also_backend)?;
+    if !settings.integrations.is_empty() {
+        project_edit::enable_features(&report.root, &report.project, &settings.integrations, None)?;
+    }
     if !settings.scaffold_only {
         report.prepared = prepare(&report.root, tools, settings.offline)?;
     }

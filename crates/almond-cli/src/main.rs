@@ -49,7 +49,7 @@ struct Cli {
     /// Begin workspace discovery in this directory.
     #[arg(long, global = true)]
     workspace: Option<PathBuf>,
-    /// Change the result format. The default retains unwrapped JSON results.
+    /// Change the result format. Defaults to human in a terminal and unwrapped JSON otherwise.
     #[arg(long, global = true)]
     format: Option<output::Format>,
     /// Control ANSI styling in human output.
