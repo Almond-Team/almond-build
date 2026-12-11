@@ -168,6 +168,20 @@ impl Workspace {
         );
     }
 
+    fn use_ninja_for_conan_cmake(&self) {
+        self.run(
+            "initialize-conan",
+            self.command(&self.conan).args(["config", "home"]),
+        );
+        use std::io::Write as _;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(self.conan_home.join("global.conf"))
+            .unwrap()
+            .write_all(b"\ntools.cmake.cmaketoolchain:generator=Ninja\n")
+            .unwrap();
+    }
+
     fn copy_bazel_patches(&self) {
         for name in [
             "rules_cc-msvc-utf8.patch",
@@ -343,6 +357,9 @@ fn cpp_tests() {
         ),
     ]);
     let profile = workspace.almond("profile", &["project", "profile", "show", "q"]);
+    if profile["compiler"] == "clang-cl" {
+        workspace.use_ninja_for_conan_cmake();
+    }
     let lock = workspace.root.join("conan.lock");
     let original_lock = fs::read(&lock).unwrap();
     for (backend, target, negative) in [
@@ -386,7 +403,7 @@ fn cpp_tests() {
                     "--target",
                     target,
                     "--database",
-                    "compile_commands.json",
+                    &format!("compile_commands-{backend}.json"),
                 ],
             );
             let entries = load_json(database["compilation_database"].as_str().unwrap().into());
@@ -562,17 +579,7 @@ fn optional_framework() {
     let framework = env::var("ALMOND_QUALIFICATION_FRAMEWORK").unwrap();
     let recipe = workspace.root.join("conanfile.py");
     if framework == "snitch" {
-        workspace.run(
-            "initialize-conan",
-            workspace.command(&workspace.conan).args(["config", "home"]),
-        );
-        use std::io::Write as _;
-        fs::OpenOptions::new()
-            .append(true)
-            .open(workspace.conan_home.join("global.conf"))
-            .unwrap()
-            .write_all(b"\ntools.cmake.cmaketoolchain:generator=Ninja\n")
-            .unwrap();
+        workspace.use_ninja_for_conan_cmake();
     }
     let reporter = match framework.as_str() {
         "base" => None,

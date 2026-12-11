@@ -3,7 +3,7 @@ use crate::model::ProjectSpec;
 use crate::process::{self, Cancellation, CommandOutput, CommandSpec};
 use crate::settings::Settings;
 use clap::Subcommand;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -138,7 +138,7 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
             };
             let bytes = fs::read(&database)
                 .map_err(|error| format!("compilation database {}: {error}", database.display()))?;
-            let files = database_files(&bytes, root)?;
+            let (files, analysis_bytes) = analysis_database(&bytes, root)?;
             if files.is_empty() {
                 return Ok(json!({"database": database, "files": files, "outputs": []}));
             }
@@ -146,9 +146,14 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
                 .parent()
                 .ok_or("compilation database has no directory")?;
             let named_database;
-            if database.file_name() != Some(OsStr::new("compile_commands.json")) {
+            if analysis_bytes.is_some()
+                || database.file_name() != Some(OsStr::new("compile_commands.json"))
+            {
                 named_database = tempfile::tempdir()?;
-                fs::write(named_database.path().join("compile_commands.json"), &bytes)?;
+                fs::write(
+                    named_database.path().join("compile_commands.json"),
+                    analysis_bytes.as_deref().unwrap_or(&bytes),
+                )?;
                 directory = named_database.path();
             }
             let args = [
@@ -268,19 +273,46 @@ fn cpp_sources(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn database_files(bytes: &[u8], root: &Path) -> Result<Vec<PathBuf>> {
-    #[derive(Deserialize)]
+fn analysis_database(bytes: &[u8], root: &Path) -> Result<(Vec<PathBuf>, Option<Vec<u8>>)> {
+    #[derive(Deserialize, Serialize)]
     struct Entry {
         directory: PathBuf,
         file: PathBuf,
+        #[serde(flatten)]
+        other: serde_json::Map<String, Value>,
     }
-    let entries: Vec<Entry> =
+    let mut entries: Vec<Entry> =
         serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))?;
     let files: BTreeSet<_> = entries
-        .into_iter()
-        .map(|entry| root.join(entry.directory).join(entry.file))
+        .iter()
+        .map(|entry| root.join(&entry.directory).join(&entry.file))
         .collect();
-    Ok(files.into_iter().collect())
+    let mut changed = false;
+    for entry in &mut entries {
+        let Some(Value::Array(arguments)) = entry.other.get_mut("arguments") else {
+            continue;
+        };
+        // Clang's tooling strips native depfile options. It leaves clang-cl's
+        // forwarded forms in place, which can overwrite the backend's depfile.
+        let mut destination = false;
+        arguments.retain(|argument| {
+            let value = argument.as_str().unwrap_or_default();
+            if std::mem::take(&mut destination)
+                && value
+                    .strip_prefix("/clang:")
+                    .is_some_and(|path| !path.starts_with('-'))
+            {
+                changed = true;
+                return false;
+            }
+            destination = value == "/clang:-MF";
+            let dependency_flag = destination || matches!(value, "/clang:-MD" | "/clang:-MMD");
+            changed |= dependency_flag;
+            !dependency_flag
+        });
+    }
+    let analysis_bytes = changed.then(|| serde_json::to_vec(&entries)).transpose()?;
+    Ok((files.into_iter().collect(), analysis_bytes))
 }
 
 enum Config {
@@ -420,5 +452,24 @@ impl<'a> Runner<'a> {
                 self.cancellation,
             )?
             .require_success(&spec.executable)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn analysis_removes_clang_cl_depfiles_and_preserves_runtime_flags() -> Result<()> {
+        let input = br#"[{"directory":".","file":"one.cpp","arguments":["clang-cl","/MD","/clang:-MD","/clang:-MF","/clang:build/one.d","/std:c++20","one.cpp"]},{"directory":".","file":"two.cpp","command":"clang++ -c two.cpp"}]"#;
+        let (files, output) = analysis_database(input, Path::new("."))?;
+        assert_eq!(files.len(), 2);
+        let database: Value = serde_json::from_slice(&output.unwrap())?;
+        assert_eq!(
+            database[0]["arguments"],
+            json!(["clang-cl", "/MD", "/std:c++20", "one.cpp"])
+        );
+        assert_eq!(database[1]["command"], "clang++ -c two.cpp");
+        Ok(())
     }
 }
