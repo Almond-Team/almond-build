@@ -19,7 +19,7 @@ fn profile(workspace: &Workspace, native: Option<&str>) -> Value {
     let mut source = if let Some(backend) = native {
         format!("workspace \"native-qualification\"\n    native()\n    backend {backend:?}\n")
     } else {
-        fs::read_to_string(&manifest).unwrap()
+        fs::read_to_string(&manifest).unwrap().replace("\r\n", "\n")
     };
     for (profile, options) in [("debug", ""), ("release", "    cppstd(23)\n")] {
         let declaration = format!("profile {profile:?}\n");
@@ -34,6 +34,13 @@ fn profile(workspace: &Workspace, native: Option<&str>) -> Value {
         }
     }
     fs::write(manifest, source).unwrap();
+    for profile in ["debug", "release"] {
+        let declared = workspace.almond(
+            &format!("profile-{profile}"),
+            &["project", "profile", "show", profile],
+        );
+        assert_eq!(declared["compiler"], compiler);
+    }
     setup
 }
 

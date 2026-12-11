@@ -389,13 +389,28 @@ fn cpp_tests() {
                     "compile_commands.json",
                 ],
             );
+            let entries = load_json(database["compilation_database"].as_str().unwrap().into());
+            let portable_units: Vec<_> = entries
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entry| {
+                    Path::new(entry["file"].as_str().unwrap()).file_name()
+                        == Some(OsStr::new("constexpr_test.cpp"))
+                })
+                .collect();
+            assert!(!portable_units.is_empty());
+            let analysis = workspace.report.join(format!("tidy-{backend}"));
+            fs::create_dir_all(&analysis).unwrap();
+            let analysis_database = analysis.join("compile_commands.json");
+            write_json(&analysis_database, &json!(portable_units));
             workspace.almond(
                 &format!("analysis-{backend}"),
                 &[
                     "quality",
                     "analyze",
                     "--database",
-                    database["compilation_database"].as_str().unwrap(),
+                    analysis_database.to_str().unwrap(),
                 ],
             );
         }

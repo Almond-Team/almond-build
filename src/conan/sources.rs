@@ -162,19 +162,16 @@ pub fn source_digest(root: &Path, path: &Path) -> Result<String> {
         .sort_by_file_name()
         .into_iter()
         .filter_entry(|entry| {
+            let name = entry.file_name().to_str();
+            let conan_build_folder = entry.depth() == 1
+                && entry.file_type().is_dir()
+                && matches!(
+                    name,
+                    Some("build-debug" | "build-release" | "build-relwithdebinfo")
+                );
             entry.depth() == 0
-                || !matches!(
-                    entry.file_name().to_str(),
-                    Some(
-                        ".git"
-                            | ".xmake"
-                            | "build"
-                            | "build-debug"
-                            | "build-release"
-                            | "build-relwithdebinfo"
-                            | "__pycache__"
-                    )
-                )
+                || !(conan_build_folder
+                    || matches!(name, Some(".git" | ".xmake" | "build" | "__pycache__")))
         })
     {
         let entry = entry?;
@@ -193,6 +190,34 @@ pub fn source_digest(root: &Path, path: &Path) -> Result<String> {
         }
     }
     Ok(hash.finalize().to_hex().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editable_digest_tracks_sources_and_ignores_conan_build_outputs() -> Result<()> {
+        let temporary = tempfile::tempdir()?;
+        let root = dunce::canonicalize(temporary.path())?;
+        let path = Path::new("vendor/library");
+        let library = root.join(path);
+        fs::create_dir_all(library.join("src"))?;
+        fs::write(library.join("conanfile.py"), "# Test recipe\n")?;
+        fs::write(library.join("src/scale.cpp"), "int scale() { return 7; }\n")?;
+        let initial = source_digest(&root, path)?;
+
+        for directory in ["build-debug", "build-release", "build-relwithdebinfo"] {
+            let output = library.join(directory);
+            fs::create_dir(&output)?;
+            fs::write(output.join("scale.obj"), directory)?;
+        }
+        assert_eq!(source_digest(&root, path)?, initial);
+
+        fs::write(library.join("src/scale.cpp"), "int scale() { return 8; }\n")?;
+        assert_ne!(source_digest(&root, path)?, initial);
+        Ok(())
+    }
 }
 
 fn checked_source(root: &Path, path: &Path) -> Result<PathBuf> {
