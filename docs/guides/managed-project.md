@@ -81,19 +81,9 @@ almond deps lock check --offline
 
 Синтаксис `--bind` задаёт цель, компонент и опциональную видимость. `deps remove` и `update` также строят кандидаты. Для Bazel доступны `deps bzlmod check`, `preview` и `apply` для `MODULE.bazel.lock`. [Схема требований](../reference/almond-lua.md#conan-и-системные-зависимости) · [Lock, vendor и editable](conan-delivery.md)
 
-### Инициализация и переход
+### Инициализация
 
-По умолчанию init и adopt создают Lua. Для поддерживаемого TOML можно явно указать `--manifest-format toml`. Для уже существующего TOML выполните переход в отдельном состоянии проекта, где изменения удобно проверить.
-
-```powershell
-almond project info
-$review = almond project migrate preview | ConvertFrom-Json
-$review
-almond project migrate apply $review.id
-almond project info
-```
-
-Сравните профили, запуски, владение и закрепления. Для возврата используйте `almond project migrate rollback $review.id`. CLI проверяет исходное состояние перед применением и возвратом. Нативный манифест при таком переходе сохраняет нативный режим. [Совместимость схем 1 и 2](../reference/almond-toml.md) · [История миграции](../development/rust-cli-migration.md)
+`almond project init` создаёт управляемый проект с `almond.lua`. Для нативного проекта используйте `--native`, а для регистрации существующих определений используйте `almond project adopt`. Посмотрите выбранный режим и профили через `almond project info` и `almond project profile list`. [Регистрация](cli-adopt.md)
 
 ### Рукописные расширения
 
@@ -115,7 +105,7 @@ extension("package-notes", {
 })
 ```
 
-[Модуль примера Almond Math](../../examples/qualification/managed-almond-math/extensions/package_assets.py)
+[Модуль примера Almond Math](../../examples/managed-almond-math/extensions/package_assets.py)
 
 #### Xmake
 
@@ -132,11 +122,11 @@ extension("math-codegen", {
 })
 ```
 
-[Правило Almond Math](../../examples/qualification/managed-almond-math/extensions/xmake_codegen.lua) · [Вход правила](../../examples/qualification/managed-almond-math/extensions/value.cpp.in)
+[Правило Almond Math](../../examples/managed-almond-math/extensions/xmake_codegen.lua) · [Вход правила](../../examples/managed-almond-math/extensions/value.cpp.in)
 
 #### Bazel
 
-Bazel загружает макрос из `.bzl` и вызывает его в пакете целевой библиотеки. Макросу передаются данные о цели, входах, исходниках и ресурсах. Объявите зависимости генерирующего правила в `srcs` или `tools`. Пути из `sources` и `resources` включаются в компиляцию или runfiles по правилам Bazel. [Макрос примера](../../examples/qualification/managed-almond-math/extensions/bazel_codegen.bzl)
+Bazel загружает макрос из `.bzl` и вызывает его в пакете целевой библиотеки. Макросу передаются данные о цели, входах, исходниках и ресурсах. Объявите зависимости генерирующего правила в `srcs` или `tools`. Пути из `sources` и `resources` включаются в компиляцию или runfiles по правилам Bazel. [Макрос примера](../../examples/managed-almond-math/extensions/bazel_codegen.bzl)
 
 ## Ограничения
 

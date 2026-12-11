@@ -8,9 +8,7 @@
 
 ### Пример проверки решения
 
-```powershell
-python -B tests/qualification/verify_bazel_dll_solution.py --conan-home build/q/b13/c --bazel-root build/q/bazel-out --work build/q/bazel-dll-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_bazel_dll_solution.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_bazel_dll_solution.py)
 
 Сценарий использует подготовленный Conan-кеш Windows x64 с OpenBLAS из [примера BLAS](../guides/cpu-numerical-backends.md) и Visual Studio с C++ и MSBuild. Генератор `.sln` берёт каталоги DLL из runfiles сконфигурированной Bazel-цели и добавляет их в окружение отладчика. Он учитывает каталоги диагностики, явные каталоги пользователя и унаследованный `PATH`.
 
@@ -35,11 +33,7 @@ Slang — основной язык Vulkan-примеров. `slangc` генер
 
 ### Пример компиляции Slang
 
-```powershell
-python -B scripts/shaders.py prepare
-python -B scripts/shaders.py compile examples/qualification/vulkan/compute.slang -o build/shaders/compute.spv
-python -B tests/qualification/verify_vulkan.py --shader-only --work build/q/slang-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [shaders.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/scripts/shaders.py), [verify_vulkan.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_vulkan.py)
 
 `prepare` помещает закреплённый Slang 2026.23 и его DLL в кеш проекта после проверки SHA-256. `prepare --offline` проверяет доступность закреплённого комплекта без скачивания. При компиляции приоритет имеет явно заданный `--slangc`, затем проверенный кеш, выбранный Vulkan SDK и `PATH`. `--vulkan-sdk` переопределяет `VULKAN_SDK`, `--spirv-val` выбирает отдельный валидатор. Явный `--dxc` включает существующий HLSL-пример для проверки совместимости.
 
@@ -53,10 +47,7 @@ python -B tests/qualification/verify_vulkan.py --shader-only --work build/q/slan
 
 ### Команды проверки Vulkan и RenderDoc
 
-```powershell
-python -B tests/qualification/verify_vulkan.py --work build/q/vulkan-qual
-python -B tests/qualification/verify_renderdoc.py --renderdoc-root D:/Programs/RenderDoc --work build/q/renderdoc-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_vulkan.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_vulkan.py), [verify_renderdoc.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_renderdoc.py)
 
 ### Отчёты и захваты
 
@@ -66,11 +57,9 @@ RenderDoc 1.42 захватывает один headless dispatch. `renderdoc.jso
 
 ### Зоны Tracy Vulkan
 
-Соберите `tracy-capture` и `inspect-tracy-gpu` из каталога `examples/qualification/profiling/tracy` с `ALMOND_TRACY_VULKAN_TOOLS=ON` и исходниками Tracy 0.14.1 в `TRACY_SOURCE`. `--tracy-graph` принимает JSON разрешённого Conan-графа со статическим TracyClient 0.14.1, где включены `enable`, `on_demand` и `only_localhost`. Такой граф используется в [профилировочном примере Tracy](../guides/profiling.md#tracy).
+Соберите `tracy-capture` и `inspect-tracy-gpu` из каталога `examples/profiling/tracy` с `ALMOND_TRACY_VULKAN_TOOLS=ON` и исходниками Tracy 0.14.1 в `TRACY_SOURCE`. `--tracy-graph` принимает JSON разрешённого Conan-графа со статическим TracyClient 0.14.1, где включены `enable`, `on_demand` и `only_localhost`. Такой граф используется в [профилировочном примере Tracy](../guides/profiling.md#tracy).
 
-```powershell
-python -B tests/qualification/verify_tracy_vulkan.py --tracy-graph build/q/tr11/True.json --collector build/q/ti11/final/Release/tracy-capture.exe --inspector build/q/ti11/final/Release/inspect-tracy-gpu.exe --work build/q/tracy-vulkan-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_tracy_vulkan.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_tracy_vulkan.py)
 
 Чтение `.tracy` подтвердило один именованный кадр, одну CPU-зону и одну GPU-зону. Интервал записи GPU-команды на CPU вложен в CPU-зону кадра. Зона GPU измерена отдельно. `tracy-vulkan.json` связывает интервалы, Conan-пакет, EXE, PDB и хеш трассы.
 
@@ -100,10 +89,7 @@ try {
 
 ### Команды проверки CLBlast и VkFFT
 
-```powershell
-python -B tests/qualification/verify_clblast.py --prepare --work build/q/clblast-qual
-python -B tests/qualification/verify_vkfft.py --archive build/q/g16/archives/vkfft-1.3.4.tar.gz --work build/q/vkfft-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_clblast.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_clblast.py), [verify_vkfft.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_vkfft.py)
 
 ### Результаты поставки
 
@@ -119,10 +105,7 @@ python -B tests/qualification/verify_vkfft.py --archive build/q/g16/archives/vkf
 
 Проверка 16.8 показывает отдельно Windows и драйверы адаптеров, компилятор, заголовок, импортную библиотеку, runtime DLL, библиотеки математики и результат `hipInfo`. Явный `--hip-root` имеет приоритет над `HIP_PATH`, `ROCM_PATH` и версионными каталогами `Program Files/AMD/ROCm`.
 
-```powershell
-python -B tests/qualification/verify_hip_sdk.py --work build/q/hip-discovery
-python -B tests/qualification/verify_hip_sdk.py --work build/q/therock-discovery --hip-root build/tools/therock/7.2.1/core/_rocm_sdk_core
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_hip_sdk.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_hip_sdk.py)
 
 В системном поиске SDK отсутствовал. При указании распакованного `rocm_sdk_core` 7.2.1 проверка нашла `hip_runtime.h`, `amdhip64.lib` и `amdhip64_7.dll`. AMD Clang показал версию 22.0.0git. `hipInfo` загрузил runtime и вернул HIP 100 об отсутствии подходящего устройства. SHA-256 использованного Windows x64 wheel — `f68989d48df71cbfc3cb68bf705dc37c0f56e9666feddb59a1a0f5ff7539fe1c`. [Поставка TheRock 7.2.1](https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/) · [Требования HIP SDK](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html)
 

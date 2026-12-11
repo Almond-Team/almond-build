@@ -61,7 +61,7 @@ almond ide refresh
 
 ### Квалификация, измерения и поставка
 
-В checkout используйте `almond qualify list` и `almond qualify show <сценарий>`. Для проекта `almond test run` и `almond perf bench run` запускают объявленные цели. `almond package create` создаёт пакет по выбранному графу, `package verify` проверяет его потребление. `almond release requirements`, `describe` и `verify` описывают артефакт и свидетельства готовности. [Поставка Rust CLI](../development/setup.md#публикация-релиза-cli)
+Для проекта `almond test run` и `almond perf bench run` запускают объявленные цели. `almond package create` создаёт пакет по выбранному графу, `package verify` проверяет его потребление. `almond release requirements`, `describe` и `verify` описывают артефакт и свидетельства готовности. [Поставка Rust CLI](../development/setup.md#публикация-релиза-cli)
 
 ## Ограничения
 
@@ -69,4 +69,4 @@ almond ide refresh
 
 ## Справочник команд
 
-[Все команды и форматы](../reference/cli.md) · [Все поля `almond.lua`](../reference/almond-lua.md) · [Совместимость TOML](../reference/almond-toml.md)
+[Все команды и форматы](../reference/cli.md) · [Все поля `almond.lua`](../reference/almond-lua.md)

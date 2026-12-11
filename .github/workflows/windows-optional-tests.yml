@@ -7,7 +7,11 @@ permissions:
   contents: read
 
 jobs:
+  cli:
+    uses: ./.github/workflows/build-windows-qualification-cli.yml
+
   report:
+    needs: cli
     runs-on: windows-2025
     timeout-minutes: 30
     strategy:
@@ -18,20 +22,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ needs.cli.outputs.artifact-id }}
       - uses: ./.github/actions/windows-qualification
         id: tools
         with:
           compiler: msvc
           cppstd: '20'
           mode: profile
-          build-tools: 'true'
       - name: Verify the selected framework
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-          FRAMEWORK: ${{ matrix.framework }}
-        run: |
-          python -B tests/qualification/verify_optional.py --work build/q/optional --profile-dir "$env:PROFILE" `
-            --probe $env:FRAMEWORK
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/optional/report
+          ALMOND_QUALIFICATION_FRAMEWORK: ${{ matrix.framework }}
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: optional_framework
       - uses: actions/upload-artifact@v7
         if: always()
         with:

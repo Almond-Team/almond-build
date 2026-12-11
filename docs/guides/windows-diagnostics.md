@@ -2,7 +2,7 @@
 
 ## Введение
 
-Квалификационные исходники находятся в `examples/qualification/analysis` и `examples/qualification/optional`. Блокирующие проверки clang-tidy — сужение, умножение до расширения и Clang Static Analyzer. Диагностики указателей, выравнивания, SIMD, readability и cppcoreguidelines доступны в отчёте. Локальное исключение содержит конкретную проверку и причину.
+Квалификационные исходники находятся в `examples/analysis` и `examples/optional`. Блокирующие проверки clang-tidy — сужение, умножение до расширения и Clang Static Analyzer. Диагностики указателей, выравнивания, SIMD, readability и cppcoreguidelines доступны в отчёте. Локальное исключение содержит конкретную проверку и причину.
 
 ## Статический анализ
 
@@ -18,19 +18,13 @@ Cppcheck подготовлен из официального Windows MSI 2.22.0
 
 ### Примеры запуска анализаторов
 
-```powershell
-python -B tests/qualification/verify_analysis.py --tool tidy --work build/q/tidy-check
-python -B tests/qualification/verify_analysis.py --tool standalone --cppcheck $cppcheck --work build/q/standalone-check
-python -B tests/qualification/verify_analysis.py --tool iwyu --iwyu $iwyu --work build/q/iwyu-check
-python -B tests/qualification/verify_analysis.py --tool pvs-discovery --pvs-studio $pvsCli `
-    --pvs-license-file $pvsLicense --work build/q/pvs-check
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_analysis.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_analysis.py)
 
 ### Ручной захват CodeQL
 
 Сценарий предназначен для локальной базы CodeQL. Для выпуска Almond Build под собственной некоммерческой лицензией подтвердите право использования CodeQL CLI по отдельным условиям GitHub перед запуском. [Лицензирование Almond Build и CodeQL](../reference/licensing.md#право-использования-codeql) · [Ручная сборка для CodeQL](https://docs.github.com/en/code-security/codeql-cli/codeql-cli-manual/database-create)
 
-Подготовьте копию `examples/qualification/benchmarking` в новом каталоге `$fixture` и добавьте в неё `xmake/rules/benchmark.lua`. В выбранном `CONAN_HOME` экспортируйте `conan/almond-build` и заполните кеш под `$profile` командой `conan install` с Conan lock и `--build=missing`. Сборка для захвата использует подготовленные пакеты и компилирует `operation_benchmarks.cpp`. Сохраните тот же профиль и строку запуска с локальной базой.
+Подготовьте копию `examples/benchmarking` в новом каталоге `$fixture` и добавьте в неё `xmake/rules/benchmark.lua`. В выбранном `CONAN_HOME` экспортируйте `conan/almond-build` и заполните кеш под `$profile` командой `conan install` с Conan lock и `--build=missing`. Сборка для захвата использует подготовленные пакеты и компилирует `operation_benchmarks.cpp`. Сохраните тот же профиль и строку запуска с локальной базой.
 
 ```powershell
 $build = 'conan build "{0}" -of "{0}" -pr:h "{1}/host.profile" -pr:b "{1}/build.profile" --lockfile "{0}/conan.lock" --no-remote --build=never' -f $fixture,$profile
@@ -48,10 +42,7 @@ Debugging Tools извлекаются в `build/tools/` из подписанн
 
 ### Пример проверки памяти
 
-```powershell
-python -B tests/qualification/verify_heap.py --work build/q/heap-check --appverif "$env:WINDIR/System32/appverif.exe" `
-    --gflags "$debuggers/gflags.exe" --cdb "$debuggers/cdb.exe" --umdh "$umdhTools/umdh.exe"
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_heap.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_heap.py)
 
 Скрипт настраивает Application Verifier, полный PageHeap и UST по имени собственного уникального EXE. До включения он проверяет отсутствие ключа IFEO для этого имени. После запуска или ошибки возвращает исходное состояние и записывает снимки до, во время и после проверки. UMDH из Windows 11 SDK воспроизвёл документированный дефект с сообщением о переполнении базы. Переносимый UMDH из Windows 10 SDK 10.0.19041.5609 сохранил оба снимка и разницу в 131124 байта с учётом метаданных CRT. В разнице указаны совпадающий PDB и строка `heap_growth.cpp`. [Дефект UMDH](https://learn.microsoft.com/en-us/troubleshoot/windows/win32/umdh-windows-11-sdk-not-work-fine)
 

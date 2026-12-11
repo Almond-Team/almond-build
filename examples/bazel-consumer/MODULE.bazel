@@ -1,0 +1,18 @@
+module(name = "almond_bazel_consumer", version = "0.1.0")
+
+bazel_dep(name = "rules_cc", version = "0.2.25")
+bazel_dep(name = "platforms", version = "1.1.0")
+
+# Copy the shared patches from resources/bazel/patches when staging this workspace.
+single_version_override(
+    module_name = "rules_cc",
+    version = "0.2.25",
+    patches = ["//:rules_cc-msvc-utf8.patch", "//:rules_cc-clang-cl-modules.patch"],
+    patch_strip = 1,
+)
+
+cc_configure = use_extension("@rules_cc//cc:extensions.bzl", "cc_configure_extension")
+use_repo(cc_configure, "local_config_cc")
+
+conan = use_extension("//build/conan:conan_deps_module_extension_rules_cc.bzl", "conan_extension")
+use_repo(conan, "almond-qual-native", "almond-qual-private")

@@ -10,9 +10,7 @@
 
 Выполните из корня репозитория с Python из окружения Conan. Для повторного прогона укажите новый каталог `--work`.
 
-```powershell
-python -B tests/qualification/verify_release.py --conan-home build/q/b13/c --work build/q/r17d
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_release.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_release.py)
 
 Для первого аргумента используется кеш с квалифицированными Eigen и OpenBLAS. Он служит источником точных бинарных ревизий для отдельного кеша сборки. Затем скрипт восстанавливает архив в новом Conan-кеше и запускает Xmake с `--build=never`. Журнал сборки показывает импорт `release_fixture.cppm` из установленного пакета. [Подготовка численных пакетов](../guides/cpu-numerical-backends.md) · [Conan cache](https://docs.conan.io/2/reference/commands/cache.html)
 
@@ -32,16 +30,7 @@ python -B tests/qualification/verify_release.py --conan-home build/q/b13/c --wor
 
 ### Пример проверки и восстановления
 
-```powershell
-python -B tests/qualification/verify_release_reports.py --work build/q/report17a --bazel-root build/q/bazel-out generate `
-    --qualification build/q/r17d --schema-dir build/tools/cyclonedx/1.6 `
-    --schema-python build/tools/sphinx-breathe/8.2.3-4.36.0/Scripts/python.exe `
-    --syft build/tools/syft/1.57.2/dist/syft.exe `
-    --scancode build/tools/scancode/32.5.0/Scripts/scancode.exe
-
-python -B tests/qualification/verify_release_reports.py --work build/q/replay17 --bazel-root build/q/bazel-out replay `
-    --release build/q/r17d/release
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_release_reports.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_release_reports.py)
 
 Понадобятся `jsonschema==4.26.0`, схемы `bom-1.6.schema.json`, `spdx.schema.json` и `jsf-0.82.schema.json` из тега CycloneDX 1.6. Syft 1.57.2 используется из официального Windows ZIP с проверенным SHA-256. ScanCode Toolkit 32.5.0 работает в отдельном Python-окружении с `pluggy==1.6.0`. Сценарий передаёт ScanCode локальный `PATH` с каталогами Windows. [Схемы CycloneDX](https://github.com/CycloneDX/specification/tree/1.6/schema) · [Выпуск Syft](https://github.com/anchore/syft/releases/tag/v1.57.2) · [Выпуск ScanCode](https://pypi.org/project/scancode-toolkit/32.5.0/)
 
@@ -55,7 +44,7 @@ Syft сверил хеши всех девяти файлов рабочего �
 
 Квалифицирован отдельный тестовый процесс со сборкой `sentry-crashpad/0.6.5`. Он использует опубликованную DLL, локальную базу Crashpad и отключённые загрузки. Исключение `0xe0421709` дало minidump с GUID и age релизной DLL. CDB восстановил кадр `almond::release_fixture::qualification_crash` из PDB, извлечённого из `symbols.zip`.
 
-`tests/qualification/verify_release_crash.py` принимает `--release` с результатом сборки, `--package` с путём установленного бинарного пакета, `--crashpad-graph` с разрешённым JSON после установки проверенной библиотеки Crashpad, `--cdb` и `--work`. Прямому клиенту на Windows требуется `Advapi32.lib` для вызовов дескрипторов безопасности. [Рецепт Crashpad](https://conan.io/center/recipes/sentry-crashpad)
+[Сценарий исходного прогона](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_release_crash.py) принимает `--release` с результатом сборки, `--package` с путём установленного бинарного пакета, `--crashpad-graph` с разрешённым JSON после установки проверенной библиотеки Crashpad, `--cdb` и `--work`. Прямому клиенту на Windows требуется `Advapi32.lib` для вызовов дескрипторов безопасности. [Рецепт Crashpad](https://conan.io/center/recipes/sentry-crashpad)
 
 ## Руководство по API
 
@@ -63,21 +52,13 @@ Sphinx 8.2.3 и Breathe 4.36.0 строят руководство 0.1.0 из Do
 
 ### Пример генерации Sphinx
 
-```powershell
-python -B scripts/quality.py docs --work build/q/api17-doxygen --offline
-python -B tests/qualification/verify_release_docs.py --work build/q/api17-sphinx-final sphinx `
-    --python build/tools/sphinx-breathe/8.2.3-4.36.0/Scripts/python.exe `
-    --doxygen-xml build/q/api17-doxygen/api/xml
-```
+Сценарии исходного прогона сохранены в истории Git. [quality.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/scripts/quality.py), [verify_release_docs.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_release_docs.py)
 
 MrDocs 0.8.0 из выпуска 2026.11.10 обработал тот же API с базами компиляции C++20 и C++23. Clang скомпилировал модуль в обоих режимах. MrDocs вывел шаблон заголовка `project_segment` с параметром `Dimension` и ограничением `ProjectionDimension`. В его выходе отсутствовали имя модуля и экспортированный `module_projection`. Проверка фиксирует поддержку шаблонов заголовка и ограничение для документации именованных модулей. [Использование баз компиляции в MrDocs](https://mrdocs.com/docs/mrdocs/2026.11.10/usage.html)
 
 ### Пример запуска MrDocs
 
-```powershell
-python -B tests/qualification/verify_release_docs.py --work build/q/api17-mrdocs-proof mrdocs `
-    --executable build/tools/mrdocs/2026.11.10/dist/MrDocs-0.8.0-win64/bin/mrdocs.exe
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_release_docs.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_release_docs.py)
 
 ## Границы проверки
 

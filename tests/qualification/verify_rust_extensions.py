@@ -14,7 +14,7 @@ def verify(args):
     work = args.work.resolve()
     root = work / "w"
     root.mkdir(parents=True, exist_ok=False)
-    shutil.copytree(ROOT / "examples/qualification/managed-almond-math/extensions", root / "extensions")
+    shutil.copytree(ROOT / "examples/managed-almond-math/extensions", root / "extensions")
     (root / "extensions/value.cpp.in").write_text("int extension_value() { return 42; }\n", encoding="utf-8")
     (root / "extensions/report.py").write_text('''def emit(context):
     text, = context["inputs"]

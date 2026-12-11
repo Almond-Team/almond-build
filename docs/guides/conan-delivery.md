@@ -2,7 +2,7 @@
 
 ## Введение
 
-Тестовая библиотека `almond-qual-native` использует `almond-qual-private` и экспортирует C++-модуль. Два потребителя используют одни и те же ревизии из `examples/qualification/consumer/conan.lock`. Conan выбирает бинарники по отдельным host- и build-профилям. Xmake выпускает архивы, оба сборщика компилируют модуль из исходников пакета для своего профиля. [Подготовка Windows](windows-setup.md) · [Пример Xmake](conan-xmake.md) · [Пример Bazel](conan-bazel.md)
+Тестовая библиотека `almond-qual-native` использует `almond-qual-private` и экспортирует C++-модуль. Два потребителя используют одни и те же ревизии из `examples/consumer/conan.lock`. Conan выбирает бинарники по отдельным host- и build-профилям. Xmake выпускает архивы, оба сборщика компилируют модуль из исходников пакета для своего профиля. [Подготовка Windows](windows-setup.md) · [Пример Xmake](conan-xmake.md) · [Пример Bazel](conan-bazel.md)
 
 ## Маршрут поставки
 
@@ -10,48 +10,34 @@
 
 Сначала проверьте доступность пакетов по lock, затем восстановите пакетный кеш и проверьте независимого потребителя. Для пересмотра версий создайте отдельный кандидат lock. Для работы с исходниками зарегистрируйте submodules в локальном Conan-кеше. [Команды зависимостей и пакетов](../reference/cli.md#deps)
 
-## Воспроизведение пакетной сборки
+## Проверка готовых пакетов
 
-Выполните команды из корня репозитория с Python из окружения Conan. Используйте короткий путь под `build/q/` для результатов Xmake и Bazel. Для повторного прогона укажите новые каталоги.
+Проверьте доступность графа для выбранного профиля до сборки. `--offline` ограничивает Conan локальным кешем. После аудита собирайте только те пакеты, выпуск которых утверждён.
 
 ```powershell
-$python = (Get-Command python.exe).Source
-$profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles `
-    --compiler msvc --cppstd 20 --mode debug | ConvertFrom-Json
-$profileDir = $profile.profiles.directory
-$msbuild = Join-Path $profile.msvc.installation 'MSBuild/Current/Bin/amd64/MSBuild.exe'
-
-& $python -B tests/qualification/verify_delivery.py probe --work build/q/ship/a `
-    --profile-dir $profileDir --allow-missing
-& $python -B tests/qualification/verify_delivery.py build-approved --work build/q/ship/b `
-    --profile-dir $profileDir --probe build/q/ship/a/report/availability.json
-$archive = 'build/q/ship/b/report/packages.tgz'
-& $python -B tests/qualification/verify_delivery.py probe --work build/q/ship/r `
-    --profile-dir $profileDir --archive $archive
-& $python -B tests/qualification/verify_delivery.py packaged --work build/q/ship/u `
-    --profile-dir $profileDir --archive $archive `
-    --binaries build/q/ship/b/report/binaries.json --msbuild $msbuild
+almond deps list --profile debug --offline
+almond --workspace $producer package create --profile debug --offline
+almond package cache export build/delivery/packages.tgz --reference '*#*:*#*'
+almond --conan-home build/consumer-cache package cache import build/delivery/packages.tgz
+almond --conan-home build/consumer-cache build --profile debug --offline
 ```
 
-Начальный кеш содержит рецепты примера. В нём `conan install --build=never` показывает `missing-binary` с точными ID. `--allow-missing` позволяет передать этот результат в отдельное задание сборки утверждённых пакетов. После восстановления архива в новом кеше повторный аудит должен показать `available` для тех же ID. `graph-error` означает сбой разрешения рецептов и останавливает проверку. Каждый профиль сохраняется рядом с исходным JSON-графом и журналами.
-
-Прогоните `debug`, `release-debug-info` и `release` с тем же lock-файлом и своими каталогами. Для отчёта о выпуске сохраните `delivery.json` с полными Conan-ссылками `name/version#RREV:ID#PREV`, `conan.lock` и отдельный `MODULE.bazel.lock`. Проверка запускает оба Bazel-потребителя с `--lockfile_mode=error` после записи Bzlmod lock-файла.
+В рабочей копии сценарий `package_cell` выполняет фазы `probe`, `build-approved` и `packaged` в разных каталогах отчётов. Задайте фазу через `ALMOND_QUALIFICATION_PACKAGE_PHASE`. Для второй и третьей фаз передайте предыдущие артефакты через `ALMOND_QUALIFICATION_PACKAGE_INPUT`. Сверяйте Conan reference, RREV, package ID и PREV в отчётах до и после импорта. [Подготовка Rust-сценария](../development/setup.md#нативная-проверка-windows) · [Фазы и переменные в CI](../../.github/workflows/windows-package-cell.yml)
 
 ## Подготовка обновления lock-файла
 
-Экспортируйте предлагаемую ревизию в отдельный Conan-кеш, содержащий и текущие ревизии. Передайте все проверяемые каталоги профилей.
-
 ```powershell
-& $python -B scripts/conan_lock.py --home $env:CONAN_HOME `
-    --consumer examples/qualification/consumer --lockfile examples/qualification/consumer/conan.lock `
-    --profile-dir $profileDir --output build/q/lock-review
+$candidate = almond deps lock preview | ConvertFrom-Json
+$candidate
+almond deps lock apply $candidate.id
+almond deps list --profile debug
 ```
 
-Для нескольких профилей повторите `--profile-dir`. Для проверки нового состояния заданного remote добавьте `--remote <имя>`. `changes.json` показывает версии, опции, настройки, ревизии и бинарную доступность. В `before.json` и `after.json` сохраняются полные графы каждого профиля. После проверки `candidate.lock` замените рабочий lock-файл и повторите аудит доступности.
+Просмотрите изменения по всем профилям до применения. Уточняющие примеры приведены в [справочнике зависимостей](../reference/cli.md#deps).
 
 ## Переключение на Git submodules
 
-Объявите в продукте те же Conan-ссылки в `conanfile.py` и добавьте репозитории зависимостей как Git submodules. Сохраните в корне продукта `almond-editables.json` с точными ссылками и путями.
+Объявите в продукте те же Conan-ссылки в `conanfile.py` и добавьте репозитории зависимостей как Git submodules. Сохраните в корне продукта `almond-editables.json`.
 
 ```json
 {
@@ -60,31 +46,18 @@ $archive = 'build/q/ship/b/report/packages.tgz'
 }
 ```
 
-Инициализируйте submodules в чистой копии через `git submodule update --init --recursive`. Задайте `$workspace` абсолютным путём к продукту. Подготовьте локальный Conan-кеш с закреплённым `almond-build` и готовыми пакетами. Для примера его можно заполнить через `conan cache restore`.
+Подготовьте отдельный Conan-кеш для каждого checkout. Импортируйте готовые пакеты перед первой проверкой.
 
 ```powershell
-$env:CONAN_HOME = Join-Path $workspace 'build/conan-home'
-conan cache restore $archive
-
-& $python -B scripts/conan_workspace.py enable --workspace $workspace
-conan build $workspace -pr:h "$profileDir/host.profile" -pr:b "$profileDir/build.profile" `
-    --lockfile "$workspace/conan.lock" --no-remote --build=editable -of "$workspace/build/use"
-
-& $python -B scripts/conan_workspace.py disable --workspace $workspace
-conan build $workspace -pr:h "$profileDir/host.profile" -pr:b "$profileDir/build.profile" `
-    --lockfile "$workspace/conan.lock" --no-remote --build=editable -of "$workspace/build/use"
+almond --conan-home build/conan-home package cache import $archive
+almond --conan-home build/conan-home deps editable enable
+almond --conan-home build/conan-home deps editable status
+almond --conan-home build/conan-home build --profile debug --build-editable --offline
+almond --conan-home build/conan-home deps editable disable
+almond --conan-home build/conan-home build --profile debug --offline
 ```
 
-`status` показывает регистрации выбранной копии. Conan собирает editable-зависимости в порядке графа и потребляет заголовки и модульные интерфейсы из submodules. Каталоги бинарников содержат режим и идентификатор профиля. При пропуске нужной сборки диагностика указывает Conan-ссылку, имя файла и ожидаемый каталог. Для релизной сборки восстановите кеш в новом окружении и выполните `conan install --build=never` с явными профилями и lock-файлом.
-
-Проверочный сценарий создаёт два чистых checkout с Git submodules. Он выполняет Debug и Release, меняет реализацию приватной библиотеки и проверяет результат у конечного потребителя. После отключения регистрации в первой копии та же команда снова использует готовый пакет, а вторая копия сохраняет свои регистрации.
-
-```powershell
-$release = & $python -B scripts/doctor.py --toolchain-only --write-profiles `
-    --compiler msvc --cppstd 20 --mode release | ConvertFrom-Json
-& $python -B tests/qualification/verify_editable.py --work build/q/editable `
-    --profile-dir $profileDir --release-profile-dir $release.profiles.directory --archive $archive
-```
+`--build-editable` передаёт Conan явное поручение собрать зарегистрированные зависимости в порядке графа. Сценарий `editable_consumers` проверяет Debug и Release, изменение приватной библиотеки, восстановление готовых пакетов и независимость регистраций двух копий. [Проверка editable в CI](../../.github/workflows/windows-package-cell.yml)
 
 ## Windows CI
 

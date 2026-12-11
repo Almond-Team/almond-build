@@ -2,7 +2,7 @@
 
 ## Введение
 
-Квалификация использует тестовые цели в `examples/qualification/compiler-tools`, DLL из [тестового релиза](../qualification/release-qualification.md) и численный эталон из `examples/qualification/simd`. Отчёты и выходы компилятора записываются под переданным `--work`.
+Квалификация использует тестовые цели в `examples/compiler-tools`, DLL из [тестового релиза](../qualification/release-qualification.md) и численный эталон из `examples/simd`. Отчёты и выходы компилятора записываются под переданным `--work`.
 
 ## Кеши компиляции
 
@@ -10,10 +10,7 @@
 
 ### Пример запуска
 
-```powershell
-python -B tests/qualification/verify_compile_cache.py sccache --prepare --work build/q/compile-sccache
-python -B tests/qualification/verify_compile_cache.py ccache --prepare --work build/q/compile-ccache
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_compile_cache.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_compile_cache.py)
 
 ### Проверенные результаты
 
@@ -31,10 +28,7 @@ python -B tests/qualification/verify_compile_cache.py ccache --prepare --work bu
 
 ### Пример запуска
 
-```powershell
-python -B tests/qualification/verify_compiler_tools.py --work build/q/compile-trace trace --trace-processor build/tools/perfetto/59.1/windows-amd64/trace_processor_shell.exe
-python -B tests/qualification/verify_compiler_tools.py --work build/q/compile-insights build-insights
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_compiler_tools.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_compiler_tools.py)
 
 ### Проверенные результаты
 
@@ -46,10 +40,7 @@ python -B tests/qualification/verify_compiler_tools.py --work build/q/compile-in
 
 ### Пример запуска
 
-```powershell
-python -B tests/qualification/verify_compiler_tools.py --work build/q/compile-pe pe --release build/q/r17d/release
-python -B tests/qualification/verify_compiler_tools.py --work build/q/compile-lldb lldb
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_compiler_tools.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_compiler_tools.py)
 
 В этих командах `$dll` указывает на `almond_release_fixture.dll` в runtime, `$lib` на её импортную библиотеку из Conan-архива, а `$pdb` на отдельный PDB из `symbols.zip`.
 
@@ -73,9 +64,7 @@ LLDB 23.1.0 остановился на строке `compile_probe.cpp` в фу
 
 ### Пример запуска
 
-```powershell
-python -B tests/qualification/verify_future_tools.py --work build/q/compile-ir ir --llvm-sdk build/tools/llvm-sdk/23.1.6/clang+llvm-23.1.6-x86_64-pc-windows-msvc
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_future_tools.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_future_tools.py)
 
 ### Проверенные результаты
 
@@ -88,10 +77,7 @@ python -B tests/qualification/verify_future_tools.py --work build/q/compile-ir i
 
 ## Новые платформы и стандартный SIMD
 
-```powershell
-python -B tests/qualification/verify_future_tools.py --work build/q/compile-sanitizers sanitizer-availability
-python -B tests/qualification/verify_future_tools.py --work build/q/compile-std-simd std-simd --gcc build/tools/gcc-simd/16.2.0/mingw64/bin/g++.exe
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_future_tools.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_future_tools.py)
 
 ### Границы новых платформ
 

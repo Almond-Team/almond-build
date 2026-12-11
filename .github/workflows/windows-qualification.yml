@@ -14,6 +14,9 @@ permissions:
   contents: read
 
 jobs:
+  cli:
+    uses: ./.github/workflows/build-windows-qualification-cli.yml
+
   matrix:
     runs-on: ubuntu-latest
     outputs:
@@ -25,41 +28,37 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import itertools
-          import json
-          import os
-
-          full = os.environ["FULL"] == "true"
-          if os.environ["EVENT"] == "push":
-              profiles = [("msvc", "20", "release")]
-          else:
-              modes = ("debug", "release-debug-info", "release") if full else ("debug",)
-              profiles = itertools.product(("msvc", "clang-cl"), ("20", "23"), modes)
-          required = [
-              dict(cell=f"{compiler}-cxx{cppstd}-{mode}", compiler=compiler,
-                   cppstd=cppstd, mode=mode, runtime="dynamic")
-              for compiler, cppstd, mode in profiles
-          ]
-          optional = [
-              dict(cell="msvc-cxx20-release-mt", compiler="msvc", cppstd="20", mode="release", runtime="static"),
-          ]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"required={json.dumps(required)}", file=output)
-              print(f"optional={json.dumps(optional)}", file=output)
-              print(f"full={json.dumps(full)}", file=output)
-          PY
+          $full = $env:FULL -ceq 'true'
+          $compilers, $standards, $modes = @(('msvc', 'clang-cl'), ('20', '23'), @('debug'))
+          if ($env:EVENT -eq 'push') {
+            $compilers, $standards, $modes = @('msvc', '20', 'release')
+          } elseif ($full) {
+            $modes = @('debug', 'release-debug-info', 'release')
+          }
+          $required = @(foreach ($compiler in $compilers) {
+            foreach ($standard in $standards) {
+              foreach ($mode in $modes) {
+                @{cell="$compiler-cxx$standard-$mode"; compiler=$compiler; cppstd=$standard; mode=$mode; runtime='dynamic'}
+              }
+            }
+          })
+          $optional = @(@{cell='msvc-cxx20-release-mt'; compiler='msvc'; cppstd='20'; mode='release'; runtime='static'})
+          "required=$(ConvertTo-Json -InputObject $required -Compress)" >> $env:GITHUB_OUTPUT
+          "optional=$(ConvertTo-Json -InputObject $optional -Compress)" >> $env:GITHUB_OUTPUT
+          "full=$($full.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
   required:
     name: Required / ${{ matrix.cell }}
-    needs: matrix
+    needs: [matrix, cli]
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.required) }}
     uses: ./.github/workflows/windows-package-cell.yml
     with:
+      cli-artifact-id: ${{ needs.cli.outputs.artifact-id }}
       cell: ${{ matrix.cell }}
       compiler: ${{ matrix.compiler }}
       cppstd: ${{ matrix.cppstd }}
@@ -69,13 +68,14 @@ jobs:
   optional:
     name: Optional / ${{ matrix.cell }}
     if: needs.matrix.outputs.full == 'true'
-    needs: matrix
+    needs: [matrix, cli]
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.optional) }}
     uses: ./.github/workflows/windows-package-cell.yml
     with:
+      cli-artifact-id: ${{ needs.cli.outputs.artifact-id }}
       cell: ${{ matrix.cell }}
       compiler: ${{ matrix.compiler }}
       cppstd: ${{ matrix.cppstd }}
@@ -98,34 +98,31 @@ jobs:
           REQUIRED: ${{ needs.matrix.outputs.required }}
           OPTIONAL: ${{ needs.matrix.outputs.optional }}
           FULL: ${{ needs.matrix.outputs.full }}
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          failed = False
-          columns = ("probe", "build_approved", "packaged", "editable")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              for group in ("REQUIRED", "OPTIONAL"):
-                  rows = json.loads(os.environ[group] or "[]")
-                  print(f"## {group.title()} Windows x64 cells\n", file=summary)
-                  print("| Profile | Conan audit | Build approved | Packaged and solutions | Editable |", file=summary)
-                  print("| --- | --- | --- | --- | --- |", file=summary)
-                  for row in rows:
-                      cell = row["cell"]
-                      file = Path("results") / f"{cell}.json"
-                      if group == "OPTIONAL" and os.environ["FULL"] != "true":
-                          result = dict.fromkeys(columns, "not selected")
-                      else:
-                          result = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
-                      if cell != "msvc-cxx20-debug":
-                          result["editable"] = "—"
-                      states = [result.get(name, "unavailable (no report)") for name in columns]
-                      print("| " + " | ".join((cell, *states)) + " |", file=summary)
-                      if group == "REQUIRED" and any(state not in ("success", "—") for state in states):
-                          failed = True
-                  print(file=summary)
-              print("Native Windows 10 x64: unavailable on the hosted Windows Server runner.", file=summary)
-          raise SystemExit(int(failed))
-          PY
+          $failed = [string]::IsNullOrWhiteSpace($env:REQUIRED)
+          $columns = @('probe', 'build_approved', 'packaged', 'editable')
+          $lines = foreach ($group in @('Required', 'Optional')) {
+            "## $group Windows x64 cells"
+            ''
+            '| Profile | Conan audit | Build approved | Packaged and solutions | Editable |'
+            '| --- | --- | --- | --- | --- |'
+            $cells = [Environment]::GetEnvironmentVariable($group.ToUpperInvariant())
+            foreach ($row in ($cells | ConvertFrom-Json)) {
+              $file = "results/$($row.cell).json"
+              $result = if (Test-Path -LiteralPath $file) {
+                Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+              } else { @{} }
+              $states = foreach ($column in $columns) {
+                if ($column -eq 'editable' -and $row.cell -ne 'msvc-cxx20-debug') { '—' }
+                elseif ($group -eq 'Optional' -and $env:FULL -ne 'true') { 'not selected' }
+                else { $result[$column] ?? 'unavailable (no report)' }
+              }
+              "| $($row.cell) | $($states -join ' | ') |"
+              if ($group -eq 'Required' -and ($states | Where-Object { $_ -notin @('success', '—') })) { $failed = $true }
+            }
+            ''
+          }
+          $lines += 'Native Windows 10 x64 is unavailable on the hosted Windows Server runner.'
+          $lines >> $env:GITHUB_STEP_SUMMARY
+          if ($failed) { exit 1 }

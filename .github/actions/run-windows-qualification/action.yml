@@ -1,0 +1,20 @@
+name: Run a Rust Windows qualification test
+description: Run the specified scenario against the supplied Almond CLI
+inputs:
+  scenario:
+    required: true
+    description: Exact test name in the windows_qualification target
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        SCENARIO: ${{ inputs.scenario }}
+        CARGO_INCREMENTAL: '0'
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+        $env:ALMOND_QUALIFICATION_FIXTURES = Join-Path $env:RUNNER_TEMP 'q'
+        $toolchain = 'stable-x86_64-pc-windows-msvc'
+        rustup toolchain install $toolchain --profile minimal
+        cargo "+$toolchain" test --locked --test windows_qualification $env:SCENARIO -- --ignored --exact

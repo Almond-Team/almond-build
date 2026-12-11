@@ -1,0 +1,11 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration><Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>{083F3BE6-AE32-4FCD-ACF4-55F33CF67CF3}</ProjectGuid></PropertyGroup>
+  <Target Name="Build"><Touch Files="$(MSBuildThisFileDirectory)active.stamp" AlwaysCreate="true" /></Target>
+  <Target Name="Rebuild" DependsOnTargets="Build" />
+  <Target Name="Clean" DependsOnTargets="Build" />
+</Project>

@@ -1,5 +1,5 @@
 name: Prepare Windows qualification
-description: Select the pinned Windows toolchain and generate explicit Conan profiles
+description: Prepare the pinned Windows tools with the selected Almond CLI
 inputs:
   compiler:
     required: true
@@ -13,21 +13,16 @@ inputs:
   runtime:
     default: dynamic
     description: Conan runtime linkage
-  instrument-package:
-    description: Optional Conan host package to include in the instrumentation scope
-  build-tools:
+  prepare-bazel:
     default: 'false'
-    description: Prepare Xmake and Bazel in addition to the profile tools
-  generate-profiles:
-    default: 'true'
-    description: Run the legacy profile generator for Python and native qualification jobs
+    description: Prepare Bazel alongside Xmake
 outputs:
-  profile-dir:
-    description: Directory containing the host and build profiles and selection
-    value: ${{ steps.profile.outputs.directory }}
   msbuild:
     description: MSBuild from the selected Visual Studio installation
-    value: ${{ steps.profile.outputs.msbuild }}
+    value: ${{ steps.setup.outputs.msbuild }}
+  setup-report:
+    description: Toolchain and paths reported by the selected Almond CLI
+    value: ${{ steps.setup.outputs.report }}
 runs:
   using: composite
   steps:
@@ -45,13 +40,12 @@ runs:
       shell: pwsh
       env:
         CELL_COMPILER: ${{ inputs.compiler }}
-        LEGACY_PROFILES: ${{ inputs.generate-profiles }}
       run: |
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         $manifest = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
         python -m pip install "conan==$($manifest.tools.conan.version)"
-        if ($env:LEGACY_PROFILES -ne 'true' -and $env:CELL_COMPILER -eq 'msvc') { exit 0 }
+        if ($env:CELL_COMPILER -eq 'msvc') { exit 0 }
 
         $clang = Get-Command clang-cl.exe -ErrorAction SilentlyContinue
         if ($clang) {
@@ -78,33 +72,38 @@ runs:
         }
         "$llvm/bin" >> $env:GITHUB_PATH
 
-    - name: Generate profiles
-      id: profile
-      if: inputs.generate-profiles == 'true'
+    - name: Prepare tools with the selected Almond CLI
+      id: setup
       shell: pwsh
       env:
         CELL_COMPILER: ${{ inputs.compiler }}
         CELL_CPPSTD: ${{ inputs.cppstd }}
         CELL_MODE: ${{ inputs.mode }}
         CELL_RUNTIME: ${{ inputs.runtime }}
-        CELL_INSTRUMENT_PACKAGE: ${{ inputs.instrument-package }}
+        PREPARE_BAZEL: ${{ inputs.prepare-bazel }}
       run: |
-        $options = @()
-        if ($env:CELL_INSTRUMENT_PACKAGE) {
-          $options += '--instrument-package', $env:CELL_INSTRUMENT_PACKAGE
+        $ErrorActionPreference = 'Stop'
+        $mode = switch ($env:CELL_MODE) {
+          { $_ -in @('profile', 'release-debug-info') } { 'release-debug-info' }
+          { $_ -in @('debug', 'release') } { $_ }
+          default { if ($env:CELL_COMPILER -eq 'clang-cl') { 'release-debug-info' } else { 'debug' } }
         }
-        $profile = python -B tools/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
-            --compiler $env:CELL_COMPILER --cppstd $env:CELL_CPPSTD --mode $env:CELL_MODE `
-            --runtime $env:CELL_RUNTIME @options | ConvertFrom-Json
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $msbuild = Join-Path $profile.msvc.installation 'MSBuild/Current/Bin/amd64/MSBuild.exe'
-        "directory=$($profile.profiles.directory)" >> $env:GITHUB_OUTPUT
-        "msbuild=$msbuild" >> $env:GITHUB_OUTPUT
-
-    - name: Bootstrap Xmake and Bazel
-      if: inputs.build-tools == 'true'
-      shell: pwsh
-      run: |
-        $tools = python -B tools/bootstrap.py | ConvertFrom-Json
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        (Split-Path $tools.tools.xmake.path) >> $env:GITHUB_PATH
+        $backends = @('xmake')
+        if ($env:PREPARE_BAZEL -eq 'true') { $backends += 'bazel' }
+        $conan = (Get-Command conan.exe).Source
+        $json = ./.github/scripts/prepare-windows-qualification.ps1 -Almond $env:ALMOND_QUALIFICATION_EXE `
+          -Conan $conan -Directory build/q/environment -Compiler $env:CELL_COMPILER `
+          -CppStd $env:CELL_CPPSTD -Mode $mode -Runtime $env:CELL_RUNTIME -Backends $backends
+        $prepared = $json | ConvertFrom-Json
+        $report = Join-Path $prepared.workspace 'setup.json'
+        $json | Set-Content -LiteralPath $report -Encoding utf8
+        "report=$report" >> $env:GITHUB_OUTPUT
+        "msbuild=$($prepared.msbuild)" >> $env:GITHUB_OUTPUT
+        "ALMOND_CONAN_PATH=$($prepared.tools.conan)" >> $env:GITHUB_ENV
+        "ALMOND_XMAKE_PATH=$($prepared.tools.xmake)" >> $env:GITHUB_ENV
+        (Split-Path -Parent $prepared.tools.xmake) >> $env:GITHUB_PATH
+        if ($prepared.tools.bazel) { "ALMOND_BAZEL_PATH=$($prepared.tools.bazel)" >> $env:GITHUB_ENV }
+        if (!(Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
+          $ninja = Join-Path $prepared.windows.visual_studio 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja'
+          if (Test-Path -LiteralPath (Join-Path $ninja 'ninja.exe')) { $ninja >> $env:GITHUB_PATH }
+        }

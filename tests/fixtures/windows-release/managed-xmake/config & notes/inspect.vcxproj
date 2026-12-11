@@ -1,0 +1,11 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" DefaultTargets="Build">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration><Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>{4386F8AB-7018-4CF6-9E1E-83BDAD19601B}</ProjectGuid></PropertyGroup>
+  <Target Name="Build"><Error Text="A disabled project was built" /></Target>
+  <Target Name="Rebuild" DependsOnTargets="Build" />
+  <Target Name="Clean" DependsOnTargets="Build" />
+</Project>

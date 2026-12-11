@@ -2,7 +2,7 @@
 
 ## Введение
 
-[Квалификационный пример](../../examples/qualification/instrumentation/consumer/main.cpp) запускает один набор контрольных сценариев через Xmake и Bazel. Оба сборщика получают один Conan-граф. Общая библиотека содержит два независимых контрольных вызова, а внешняя библиотека примера подключается как отдельный пакет.
+[Квалификационный пример](../../examples/instrumentation/consumer/main.cpp) запускает один набор контрольных сценариев через Xmake и Bazel. Оба сборщика получают один Conan-граф. Общая библиотека содержит два независимых контрольных вызова, а внешняя библиотека примера подключается как отдельный пакет.
 
 ## Профили и границы
 
@@ -22,40 +22,23 @@
 
 ## Запуск и символы
 
-Из корня репозитория с Python из окружения Conan выполните следующий сценарий. Используйте новый короткий каталог `--work` для каждого прогона.
+Для рабочего проекта с профилем clang-cl и тестовой целью `probe` запустите санитайзер. Укажите `--instrument-package` для каждой Conan host-зависимости, которой нужны флаги инструментирования.
 
 ```powershell
-$python = (Get-Command python.exe).Source
-$llvm = Split-Path (Get-Command clang-cl.exe).Source
-$profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
-    --compiler clang-cl --cppstd 20 --mode asan-ubsan --runtime static `
-    --instrument-package almond-qual-diagnostics | ConvertFrom-Json
-& $python -B tests/qualification/verify_instrumentation.py --work build/q/instr `
-    --profile-dir $profile.profiles.directory --llvm $llvm --check-cache
+almond test sanitize --kind asan --backend xmake --profile debug --target probe --build-missing --instrument-package my-library
 ```
 
-Для отдельного режима измените `--mode` и `--compiler` по таблице. `--check-cache` на clang-cl с `/MT` проверяет обычную сборку, ASan, UBSan и ASan+UBSan при одинаковых остальных настройках. Сначала запросы `--build=never` подтверждают отсутствие нужного бинарника при заполненном обычном кеше. После сборки выбранных вариантов все четыре пакета повторно разрешаются из одного Conan home.
-
-### Результаты и символизация
-
-В `report/xmake/` и `report/bazel/` лежат журналы контрольных запусков и пары EXE/PDB в `symbols/`. Проверка сверяет GUID и Age в CodeView и PDB и требует номер строки в отчёте санитайзера. Для повторной символизации сохраните PDB рядом с соответствующим EXE и используйте `llvm-symbolizer` из LLVM, которым выбран инструментальный профиль. Генераторы решений добавляют путь к runtime ASan в окружение отладчика. [Генерация решений](solutions.md)
+Выберите release CRT для clang-cl ASan. Используйте `--` для передачи аргументов тестовой программе. В отчёте сохраняются путь к журналу, код завершения и конфигурация выбранной цели.
 
 ## Сбор и экспорт покрытия
 
-Запустите те же команды с `--compiler clang-cl --mode coverage --runtime dynamic`, новым `--work` и без `--check-cache`. Каждый тестовый процесс пишет собственный файл через `LLVM_PROFILE_FILE` с подстановкой `%p`. Входная ведомость фиксирует конфигурацию, SHA-256 бинарника и сырых профилей. Объединение проверяет пригодность входов через `llvm-profdata` и передаёт результат тому же бинарнику через `llvm-cov`. Профили от другого EXE или IR-инструментирования для PGO отклоняются с указанием причины. [Source-based coverage в LLVM](https://clang.llvm.org/docs/SourceBasedCodeCoverage.html)
-
-В `report/{xmake,bazel}/coverage/coverage.json` сохраняются счётчики строк, функций и правила исключения. Проверка требует покрытия обеих веток примера и исключения внешнего `external/coefficient.hpp`. Повторный экспорт выполняется с теми же EXE и ведомостью входов.
-
-### Пример повторного экспорта
-
 ```powershell
-& $python -B scripts/llvm_coverage.py --selection $profile.profiles.selection `
-    --binary build/q/instr-cov/report/xmake/symbols/diagnostics.exe `
-    --profile build/q/instr-cov/report/xmake/raw/coverage-inputs.json `
-    --exclude '(^|[/\\])external[/\\]coefficient\.hpp$' --output build/q/instr-export
+$build = almond test coverage build --backend xmake --profile release --target probe --build-missing | ConvertFrom-Json
+$run = almond test coverage run --profile release --binary $build.coverage_binary --output build/cov/raw | ConvertFrom-Json
+almond test coverage report --binary $build.coverage_binary --profile $run.manifest --output build/cov/report
 ```
 
-[Windows CI](../../.github/workflows/windows-instrumentation.yml) запускает обе сборки в каждой ячейке, сохраняет Conan-граф, флаги, PDB и результаты проверок. В строке `asan-ubsan` с C++20 также выполняется проверка совместного кеша.
+Для нескольких запусков передайте по `--profile <manifest>` для каждого результата. Отчёт проверяет хеш фактического бинарника и привязывает LLVM-профиль к тому же EXE. [Справочник test](../reference/cli.md#test) · [Матрица Windows](../../.github/workflows/windows-instrumentation.yml)
 
 ## Квалификация санитайзеров на Linux
 
@@ -76,11 +59,7 @@ $profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles --pr
 
 Запускайте проверки из корня репозитория в соответствующем госте. Используйте свежие каталоги `--work` и Python из окружения Conan для первой команды.
 
-```bash
-python3 -B tests/qualification/verify_linux_sanitizers.py --clang clang++-22 --work build/q/linux-packages
-python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang++-22 --mode dataflow --mode type --work build/q/linux-x64
-python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang++-16 --linker ld.lld-16 --mode hwaddress --work build/q/linux-arm64
-```
+Команды исторического прогона и параметры гостевых сред приведены в [отчёте Debian](../development/debian-qualification.md).
 
 ### Ограничения тулчейна и ABI
 

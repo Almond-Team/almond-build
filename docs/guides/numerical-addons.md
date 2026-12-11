@@ -18,10 +18,7 @@
 
 #### Примеры LP64 и ILP64
 
-```powershell
-python -B tests/qualification/verify_vendor_blas.py --vendor onemkl --vendor-root D:/SDKs/oneapi --abi lp64 --work build/q/mkl-lp
-python -B tests/qualification/verify_vendor_blas.py --vendor onemkl --mkl-wheels build/tools/onemkl/2026.2.2 --abi ilp64 --package --work build/q/mkl-ilp
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_vendor_blas.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_vendor_blas.py)
 
 Для второго сценария каталог кеша содержит исходные архивы `mkl.whl`, `mkl-devel.whl` и `mkl-include.whl` версии 2026.2.2. Хеши закреплены в сценарии. Возьмите исходные файлы из страницы выпуска каждого пакета Intel. [mkl 2026.2.2](https://pypi.org/project/mkl/2026.2.2/#files) · [mkl-devel 2026.2.2](https://pypi.org/project/mkl-devel/2026.2.2/#files) · [mkl-include 2026.2.2](https://pypi.org/project/mkl-include/2026.2.2/#files)
 
@@ -33,10 +30,7 @@ Windows-проверка BLIS использует `generic`, LP64 и после
 
 #### Примеры системной и исходной сборки
 
-```powershell
-python -B tests/qualification/verify_vendor_blas.py --vendor blis --vendor-root D:/SDKs/blis --isa generic --work build/q/blis-system
-python -B tests/qualification/verify_vendor_blas.py --vendor blis --blis-source build/q/sources14/blis-2.1.tar.gz --msys2-root D:/Programming/SDKs/msys64 --package --work build/q/blis-source
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_vendor_blas.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_vendor_blas.py)
 
 ### AMD AOCL
 
@@ -44,7 +38,7 @@ python -B tests/qualification/verify_vendor_blas.py --vendor blis --blis-source 
 
 ### Reference LAPACK, CLAPACK и C++-обёртки
 
-Сценарии берут архивы из `--archives` и сверяют их SHA-256 по списку в `tests/qualification/verify_numerical_sources.py`. Reference LAPACK 3.12.1 собирается с GCC и GFortran из указанного MSYS2. Выбран режим shared, LP64 и FP64. В таблице импортов проверены `libblis.4.dll` и `libgfortran-5.dll`. Клиент MSVC через C-интерфейс `LAPACKE_dgesv` получил решение (2, 3) с допуском 10⁻¹². Импортная библиотека создана из таблицы экспортов собранной LAPACKE DLL. [Reference LAPACK 3.12.1](https://github.com/Reference-LAPACK/lapack/releases/tag/v3.12.1)
+Сценарии берут архивы из `--archives` и сверяют их SHA-256 по списку в [Сценарий исходного прогона](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_numerical_sources.py). Reference LAPACK 3.12.1 собирается с GCC и GFortran из указанного MSYS2. Выбран режим shared, LP64 и FP64. В таблице импортов проверены `libblis.4.dll` и `libgfortran-5.dll`. Клиент MSVC через C-интерфейс `LAPACKE_dgesv` получил решение (2, 3) с допуском 10⁻¹². Импортная библиотека создана из таблицы экспортов собранной LAPACKE DLL. [Reference LAPACK 3.12.1](https://github.com/Reference-LAPACK/lapack/releases/tag/v3.12.1)
 
 CLAPACK 3.2.1 из архива Netlib собирается MSVC как C-библиотека с `f2c` и собственным BLAS. Клиент с LP64 проверил `dgesv_` и получил решение (2, 3) с допуском 10⁻¹². [CLAPACK](https://www.netlib.org/clapack/)
 
@@ -52,11 +46,7 @@ CLAPACK 3.2.1 из архива Netlib собирается MSVC как C-биб
 
 #### Примеры LAPACK и обёрток
 
-```powershell
-python -B tests/qualification/verify_lapack.py --case netlib --blis-root build/q/blis-source/sdk --mingw-root D:/Programming/SDKs/msys64/mingw64 --work build/q/netlib-qual
-python -B tests/qualification/verify_lapack.py --case clapack --work build/q/clapack-qual
-python -B tests/qualification/verify_lapack.py --case wrappers --onemkl-root build/q/mkl-lp64/sdk --work build/q/lapackpp-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_lapack.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_lapack.py)
 
 ## Математические зависимости и тесты
 
@@ -76,11 +66,7 @@ python -B tests/qualification/verify_lapack.py --case wrappers --onemkl-root bui
 
 ### Примеры математических и платформенных тестов
 
-```powershell
-python -B tests/qualification/verify_numerical_addons.py --prepare --probe glm --probe boost --probe xtensor --probe nlopt --probe sundials --work build/q/addons-math
-python -B tests/qualification/verify_numerical_addons.py --prepare --probe onetbb --probe taskflow --probe platform --work build/q/addons-platform
-python -B tests/qualification/verify_numerical_sources.py --case ipopt --work build/q/ipopt-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_numerical_addons.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_numerical_addons.py), [verify_numerical_sources.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_numerical_sources.py)
 
 Опубликованный архив Ipopt с суффиксом `-win64-msvs2022-md.zip` проверяется по SHA-256. Проверка таблицы импортов подтверждает `coinmumps-3.dll`, а контрольная задача использует параметр `linear_solver=mumps`. [Архивы Ipopt 3.14.19](https://github.com/coin-or/Ipopt/releases/tag/releases%2F3.14.19)
 
@@ -90,9 +76,7 @@ CppAD 20260000.0 и autodiff 1.1.2 вычисляют градиент функ�
 
 #### Пример проверки производной
 
-```powershell
-python -B tests/qualification/verify_numerical_sources.py --case ad --pkg-config build/tools/pkgconf/3.0.11/mingw64/bin/pkgconf.exe --work build/q/ad-qual
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_numerical_sources.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_numerical_sources.py)
 
 ### Enzyme
 
@@ -110,9 +94,7 @@ python -B tests/qualification/verify_numerical_sources.py --case ad --pkg-config
 
 #### Пример измерения аллокаторов
 
-```powershell
-python -B tests/qualification/verify_numerical_addons.py --prepare --probe allocators --work build/q/allocators
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_numerical_addons.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_numerical_addons.py)
 
 ## Ограничения
 

@@ -21,7 +21,4 @@ GitHub-hosted Windows images используют Windows Server. Такой п�
 
 Из корня checkout с готовой средой запустите пробник, затем повторите его для другого компилятора, стандарта и отдельного каталога. Сохраняйте отчёт с точной сборкой Windows и SDK. [Подготовка профилей](../guides/windows-setup.md)
 
-```powershell
-almond qualify show windows
-almond qualify run windows -- --compiler msvc --cppstd 20 --mode debug
-```
+Для текущего CLI используйте [нативные проверки рабочей копии](../development/setup.md#нативная-проверка-windows).

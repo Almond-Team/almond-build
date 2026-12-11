@@ -7,26 +7,34 @@ permissions:
   contents: read
 
 jobs:
+  cli:
+    uses: ./.github/workflows/build-windows-qualification-cli.yml
+
   smoke:
+    needs: cli
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ needs.cli.outputs.artifact-id }}
       - uses: ./.github/actions/windows-qualification
         id: tools
         with:
           compiler: msvc
           cppstd: '20'
           mode: profile
-          build-tools: 'true'
+          prepare-bazel: 'true'
       - name: Run both benchmark binaries
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: |
-          python -B tests/qualification/verify_benchmarks.py --work build/q/b --profile-dir "$env:PROFILE" `
-            --kind hosted-smoke --testbed windows-2025 --repetitions 1 --warmup 0.01 --min-seconds 0.01
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/b/report
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: benchmark_smoke
       - uses: actions/upload-artifact@v7
         if: always()
         with:

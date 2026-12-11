@@ -99,30 +99,30 @@ extension("math-codegen", {
 })
 ```
 
-Файл правила создаёт результат из шаблона. Также доступны макросы Bazel и хуки Conan. `almond project generate --check` сверяет декларации и управляемые файлы. [Рабочий пример правила](examples/qualification/managed-almond-math/extensions/xmake_codegen.lua) · [Рукописные расширения](docs/guides/managed-project.md#рукописные-расширения) · [Настройки инструментов](docs/reference/almond-lua.md#инструменты-и-локальные-настройки)
+Файл правила создаёт результат из шаблона. Также доступны макросы Bazel и хуки Conan. `almond project generate --check` сверяет декларации и управляемые файлы. [Рабочий пример правила](examples/managed-almond-math/extensions/xmake_codegen.lua) · [Рукописные расширения](docs/guides/managed-project.md#рукописные-расширения) · [Настройки инструментов](docs/reference/almond-lua.md#инструменты-и-локальные-настройки)
 
 ## Examples
 
-Стартовый пример выше использует managed Lua. В `examples/qualification/` оставлены также нативные fixtures и примеры совместимости, которые можно использовать для проверки потребителей. Из корня checkout команда `almond qualify list` перечисляет сценарии, а `almond qualify show <сценарий>` показывает входы и параметры.
+В `examples/` собраны управляемые и нативные проекты для проверки интеграции потребителей. Rust-сценарии запускают собранный CLI и сохраняют отчёты в `build/`. [Запуск из рабочей копии](docs/development/setup.md#нативная-проверка-windows)
 
 | Пример | Что можно проверить | Сценарий |
 | --- | --- | --- |
-| [managed-almond-math](examples/qualification/managed-almond-math) | Совместимость с managed TOML: профили, оба сборщика, Conan-компоненты и расширения. | [Справочник совместимости](docs/reference/almond-toml.md) |
-| [native](examples/qualification/native), [consumer](examples/qualification/consumer), [private](examples/qualification/private) | Пакет с публичным и приватным интерфейсами, named modules и независимый потребитель Xmake. | `xmake` |
-| [bazel-consumer](examples/qualification/bazel-consumer), [builtin-bazel](examples/qualification/builtin-bazel) | Потребление Conan-пакета, модули C++ и отдельная проверка нативных правил Bazel. | [Матрица сборки](docs/qualification/build-qualification.md) |
-| [graph](examples/qualification/graph) | Граф Conan, зависимости в обоих контекстах и совместимость настроек сборки. | `conan-graph` |
-| [testing](examples/qualification/testing), [analysis](examples/qualification/analysis), [instrumentation](examples/qualification/instrumentation) | C++-тесты, статический анализ, санитайзеры и покрытие. | `testing`, `analysis`, `instrumentation` |
-| [benchmarking](examples/qualification/benchmarking), [profiling](examples/qualification/profiling), [compiler-tools](examples/qualification/compiler-tools), [optimization](examples/qualification/optimization) | Бенчмарки, трассировки, кеш компиляции, LTO и PGO. | `benchmarks`, `profiling`, `compiler-tools`, `optimization` |
-| [blas](examples/qualification/blas), [vendor-blas](examples/qualification/vendor-blas), [numerical-addons](examples/qualification/numerical-addons), [numerical-hotspots](examples/qualification/numerical-hotspots), [optional](examples/qualification/optional) | Подключение численных библиотек, аллокаторов и дополнительных Conan-пакетов. | `blas`, `vendor-blas`, `numerical-addons`, `numerical-sources`, `optional` |
-| [simd](examples/qualification/simd), [kernel-generation](examples/qualification/kernel-generation), [vulkan](examples/qualification/vulkan), [opencl](examples/qualification/opencl) | SIMD, генерация исходников, компиляция шейдеров и численные операции на GPU. | `simd`, `kernel-generation`, `vulkan`, `clblast` |
-| [release](examples/qualification/release) | Пакет и независимый потребитель, проверка runtime, символов и состава поставки. | `release` |
+| [managed-almond-math](examples/managed-almond-math) | Управляемый проект Lua с профилями, Xmake, Bazel и компонентами Conan. | [Справочник Lua](docs/reference/almond-lua.md) |
+| [native](examples/native), [consumer](examples/consumer), [private](examples/private) | Пакет с публичным и приватным интерфейсами, named modules и независимый потребитель Xmake. | `xmake` |
+| [bazel-consumer](examples/bazel-consumer), [builtin-bazel](examples/builtin-bazel) | Потребление Conan-пакета, модули C++ и отдельная проверка нативных правил Bazel. | [Матрица сборки](docs/qualification/build-qualification.md) |
+| [graph](examples/graph) | Граф Conan, зависимости в обоих контекстах и совместимость настроек сборки. | `conan-graph` |
+| [testing](examples/testing), [analysis](examples/analysis), [instrumentation](examples/instrumentation) | C++-тесты, статический анализ, санитайзеры и покрытие. | `testing`, `analysis`, `instrumentation` |
+| [benchmarking](examples/benchmarking), [profiling](examples/profiling), [compiler-tools](examples/compiler-tools), [optimization](examples/optimization) | Бенчмарки, трассировки, кеш компиляции, LTO и PGO. | `benchmarks`, `profiling`, `compiler-tools`, `optimization` |
+| [blas](examples/blas), [vendor-blas](examples/vendor-blas), [numerical-addons](examples/numerical-addons), [numerical-hotspots](examples/numerical-hotspots), [optional](examples/optional) | Подключение численных библиотек, аллокаторов и дополнительных Conan-пакетов. | `blas`, `vendor-blas`, `numerical-addons`, `numerical-sources`, `optional` |
+| [simd](examples/simd), [kernel-generation](examples/kernel-generation), [vulkan](examples/vulkan), [opencl](examples/opencl) | SIMD, генерация исходников, компиляция шейдеров и численные операции на GPU. | `simd`, `kernel-generation`, `vulkan`, `clblast` |
+| [release](examples/release) | Пакет и независимый потребитель, проверка runtime, символов и состава поставки. | `release` |
 
 ## Documentation
 
 [Указатель документации](docs/README.md) содержит все руководства, справочники и отчёты.
 
 - [Возможности и команды CLI](docs/reference/cli.md) · [Первый проект и повседневные операции](docs/guides/cli.md)
-- [Полная схема `almond.lua`](docs/reference/almond-lua.md) · [Управляемые проекты](docs/guides/managed-project.md) · [Совместимость TOML](docs/reference/almond-toml.md)
+- [Полная схема `almond.lua`](docs/reference/almond-lua.md) · [Управляемые проекты](docs/guides/managed-project.md)
 - [Пакеты Xmake](docs/guides/conan-xmake.md) · [Потребление из Bazel](docs/guides/conan-bazel.md) · [Lock и editable-зависимости](docs/guides/conan-delivery.md)
 - [Решения Rider и Visual Studio](docs/guides/solutions.md) · [Реестр зависимостей](docs/reference/dependencies.md)
 - [Настройка рабочей копии](docs/development/setup.md) · [Результаты квалификации](docs/README.md#результаты-квалификации)

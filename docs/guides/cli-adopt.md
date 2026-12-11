@@ -4,7 +4,7 @@
 
 Оба примера используют существующую цель `vector_demo` с исходником `src/main.cpp`. Conan добавляет Eigen 5.0.1, а программа проверяет, что норма вектора `(3, 4)` равна пяти. Выполняйте шаги выбранного сборщика в корне его проекта. Понадобятся установленный `almond` и подготовленные MSVC, Windows SDK и LLVM. [Установка CLI](cli.md#установка)
 
-Обычный `almond project adopt` регистрирует существующие определения Conan и сборщика. Для нового проекта `almond project init` создаёт управляемый манифест по умолчанию. Новый проект с редактируемыми определениями можно создать командой `almond project init demo-native --native --backend xmake --cppstd 20 --kind app`. При переходе с TOML на Lua команда миграции сохраняет нативный режим. [Переход с TOML](managed-project.md#инициализация-и-переход)
+Обычный `almond project adopt` регистрирует существующие определения Conan и сборщика. Для нового проекта `almond project init` создаёт управляемый манифест по умолчанию. Новый проект с редактируемыми определениями можно создать командой `almond project init demo-native --native --backend xmake --cppstd 20 --kind app`.
 
 ## Что делает `project adopt`
 
@@ -113,7 +113,7 @@ class VectorDemo(ConanFile):
 
 ```powershell
 Copy-Item -LiteralPath (Join-Path $almondCheckout 'resources\templates\almond-conan.bzl.in') -Destination .\almond-conan.bzl
-Copy-Item -Path (Join-Path $almondCheckout 'examples\qualification\builtin-bazel\rules_cc-*.patch') -Destination .
+Copy-Item -Path (Join-Path $almondCheckout 'resources\bazel\patches\rules_cc-*.patch') -Destination .
 ```
 
 **Шаг 3. Объявите Conan-репозиторий в `MODULE.bazel`.** Сохраните имя и версию своего модуля. Объедините существующие объявления `rules_cc`, `platforms` и `cc_configure` с настройками примера. Вызов `almond_package` связывает Bazel-репозиторий `@eigen` с пакетом Eigen из выбранного Conan-графа.
@@ -182,4 +182,4 @@ almond build run --target //:vector_demo --build-missing
 
 ## Ограничения
 
-Рецепт и файл сборщика должны существовать до вызова `project adopt`. Для повторного запуска без сети нужны кеш совместимых Conan-пакетов и, у Bazel, кеш сборщика и Bzlmod. `--scaffold-only` регистрирует проект без немедленной подготовки инструментов и пакетов. `--manifest-format toml` позволяет создать файл прежнего формата для сценария совместимости. [Синтаксис команд регистрации](../reference/cli.md#project)
+Рецепт и файл сборщика должны существовать до вызова `project adopt`. Для повторного запуска без сети нужны кеш совместимых Conan-пакетов и, у Bazel, кеш сборщика и Bzlmod. `--scaffold-only` регистрирует проект без немедленной подготовки инструментов и пакетов. [Синтаксис команд регистрации](../reference/cli.md#project)

@@ -2,23 +2,17 @@
 
 ## Введение
 
-Квалификационный пример проверяет вычисление проекции на отрезок. Публичный заголовок и именованный модуль используют один вычислительный контракт. Xmake и Bazel запускают один набор GoogleTest и GoogleMock из общего Conan-графа с Eigen. [Исходники примера](../../examples/qualification/testing/API.md) · [Подготовка Windows](../guides/windows-setup.md)
+Квалификационный пример проверяет вычисление проекции на отрезок. Публичный заголовок и именованный модуль используют один вычислительный контракт. Xmake и Bazel запускают один набор GoogleTest и GoogleMock из общего Conan-графа с Eigen. [Исходники примера](../../examples/testing/API.md) · [Подготовка Windows](../guides/windows-setup.md)
 
 ## Сборка и тесты
 
 Запускайте команды из корня репозитория с Python из окружения Conan. Выберите новый короткий каталог под `build/q/` для каждого прогона.
 
-```powershell
-$python = (Get-Command python.exe).Source
-$profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles `
-    --compiler clang-cl --cppstd 20 --mode debug | ConvertFrom-Json
-& $python -B tests/qualification/verify_testing.py --work build/q/cpp20 `
-    --profile-dir $profile.profiles.directory --analyze
-```
+Проверки `cpp_tests` и `quality_tools` запускаются из [Windows workflow](../../.github/workflows/windows-quality.yml). Для запуска из рабочей копии используйте [описание настройки](../development/setup.md#нативная-проверка-windows).
 
 Повторите запуск с `--cppstd 23` или `--compiler msvc` и другим путём `--work`. `--analyze` использует clang-cl и clang-tidy из одной установки LLVM. Флаг `--prove-regression` временно убирает нормировку в копии исходников и проверяет, что фиксированный регрессионный тест падает. После восстановления источника примеры снова собираются и запускаются.
 
-Conan использует [lock-файл тестового графа](../../examples/qualification/testing/conan.lock). Для сборки GoogleTest под clang-cl CMake использует готовый Ninja из выбранной установки Visual Studio или из `PATH`. При наличии нужных пакетов укажите `--conan-home <путь> --offline` для повторного запуска с тем же кешем. Сборщику Bazel также нужен подготовленный кеш его модулей.
+Conan использует [lock-файл тестового графа](../../examples/testing/conan.lock). Для сборки GoogleTest под clang-cl CMake использует готовый Ninja из выбранной установки Visual Studio или из `PATH`. При наличии нужных пакетов укажите `--conan-home <путь> --offline` для повторного запуска с тем же кешем. Сборщику Bazel также нужен подготовленный кеш его модулей.
 
 ### Результаты тестов и анализа
 
@@ -30,19 +24,13 @@ Conan использует [lock-файл тестового графа](../../e
 
 Утилиты качества готовятся по запросу. Закреплённые версии Doxygen, Buildifier, StyLua и Ruff доступны из проверенной установки или из локального кеша `build/tools/`. При отсутствии подходящего бинарника команда скачивает официальный релиз для Windows x64, проверяет SHA-256 и сохраняет его в каталоге версии. Для Doxygen вместе с бинарником готовится `libclang.dll` из того же архива. Флаг `--offline` использует подготовленные файлы и подходящие системные установки. [Расположение манифеста инструментов](../development/setup.md#расположение-ресурсов)
 
-```powershell
-& $python -B scripts/quality.py prepare
-```
+Проверки `cpp_tests` и `quality_tools` запускаются из [Windows workflow](../../.github/workflows/windows-quality.yml). Для запуска из рабочей копии используйте [описание настройки](../development/setup.md#нативная-проверка-windows).
 
 Явный путь задаётся через `--tool ИМЯ=ПУТЬ`. clang-format и clang-tidy берутся из закреплённого LLVM. Обычная подготовка Xmake, Bazel и Conan доступна как самостоятельная команда. [Реестр зависимостей](../reference/dependencies.md)
 
 ## Форматирование, линтеры и API
 
-```powershell
-& $python -B scripts/quality.py format --work build/q/fmt --probe
-& $python -B scripts/quality.py lint   --work build/q/lint --offline --probe
-& $python -B scripts/quality.py docs   --work build/q/docs --offline --probe
-```
+Проверки `cpp_tests` и `quality_tools` запускаются из [Windows workflow](../../.github/workflows/windows-quality.yml). Для запуска из рабочей копии используйте [описание настройки](../development/setup.md#нативная-проверка-windows).
 
 `format` проверяет C++-исходники и интерфейс модуля тестового примера без записи. Для применения форматирования запустите `format` с `--fix` вместо `--probe`. `lint` направляет Starlark и Lua примера и общих тестовых правил в Buildifier и StyLua, а активные Python-скрипты подготовки, проверки и рецепт примера в Ruff.
 

@@ -10,13 +10,7 @@
 
 ### Пример записи и анализа
 
-```powershell
-python -B tests/qualification/verify_profiling.py --work build/q/wpr-check --markers --milliseconds 1200
-python -B tests/qualification/verify_profiling.py --work build/q/wpa-check --wpr-receipt build/q/wpr-check/wpr.json `
-    --wpaexporter $wpaexporter
-python -B scripts/profile_report.py --record build/q/wpr-check/wpr.json `
-    --output build/q/wpr-check/analysis --html
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_profiling.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_profiling.py), [profile_report.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/scripts/profile_report.py)
 
 ### Результаты и профили записи
 
@@ -55,9 +49,7 @@ python -B scripts/profile_report.py --record build/q/wpr-check/wpr.json `
 
 VTune выбирается по пути к установленному CLI. Квалификация 2026.4 прошла на программном CPU sampling и связала `almond_profile_hot_loop` с `workload.cpp`. Отчёт сохраняет точную конфигурацию, версию и данные горячей точки.
 
-```powershell
-python -B tests/qualification/verify_profiling.py --work build/q/vtune-check --vtune $vtune --milliseconds 1600
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_profiling.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_profiling.py)
 
 AMD uProf остаётся открытой квалификацией. Для проверки EBP и IBS нужна доступная станция с поддерживаемым AMD CPU, совместимыми PDB и установленным uProf. Профиль должен вернуть доступные события для этой системы. На Windows uProf 6.0 документирует ограничение EBP и IBS при включённом Hyper-V. [AMD uProf 6.0](https://docs.amd.com/r/en-US/63856-uProf-release-notes/CPU-Profiling)
 
@@ -67,19 +59,16 @@ AMD uProf остаётся открытой квалификацией. Для �
 
 ### Пример записи Tracy
 
-```powershell
-python -B tests/qualification/verify_tracy.py --work build/q/tracy-check --profile-dir $profile `
-    --tracy-dir $tracyBin --llvm-dir $llvmBin
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_tracy.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_tracy.py)
 
 Скрипт получает точные число и длительности зон из `tracy-csvexport`, связывает трассу с Conan-пакетом и PDB и сравнивает длительности одной нагрузки в обычном режиме, без подключённого сборщика и во время записи. Опция `--inspector` принимает локальный `inspect-tracy`, собранный с `TracyServer` 0.14.1. В проверенной трассе 128 кадров, 256 зон, 256 пар аллокация–освобождение и 768 событий блокировки. В этой конфигурации число переключений в Tracy составило ноль. Ожидания и переключения для Windows подтверждены трассой WPR. Оценка накладных расходов относится к этому примеру и данной конфигурации.
 
 ### Пример сборки считывателя
 
-Для отдельной сборки считывателя укажите исходники Tracy в `TRACY_SOURCE` при конфигурации `examples/qualification/profiling/tracy`. Зависимости считывателя загружаются механизмом самого Tracy. Сборка подготавливает PPQSort 1.0.6 в своём кеше и адаптирует два штатных исправления Tracy к этому выпуску. `PPQSORT_ARCHIVE` принимает уже скачанный архив с проверяемым SHA‑256. [Архив PPQSort](https://github.com/GabTux/PPQSort/releases/tag/v1.0.6)
+Для отдельной сборки считывателя укажите исходники Tracy в `TRACY_SOURCE` при конфигурации `examples/profiling/tracy`. Зависимости считывателя загружаются механизмом самого Tracy. Сборка подготавливает PPQSort 1.0.6 в своём кеше и адаптирует два штатных исправления Tracy к этому выпуску. `PPQSORT_ARCHIVE` принимает уже скачанный архив с проверяемым SHA‑256. [Архив PPQSort](https://github.com/GabTux/PPQSort/releases/tag/v1.0.6)
 
 ```powershell
-cmake -S examples/qualification/profiling/tracy -B build/q/tracy-inspector -G "Visual Studio 18 2026" -A x64 `
+cmake -S examples/profiling/tracy -B build/q/tracy-inspector -G "Visual Studio 18 2026" -A x64 `
     "-DTRACY_SOURCE=$tracySource" -DNO_LTO=ON -DNO_ISA_EXTENSIONS=ON
 cmake --build build/q/tracy-inspector --config Release
 ```

@@ -90,9 +90,8 @@ jobs:
           Copy-Item -LiteralPath $binary, LICENSE, NOTICE, Cargo.lock -Destination $stage
           Copy-Item -LiteralPath LICENSES -Destination $stage -Recurse
           Copy-Item -LiteralPath resources/config/windows-tools.json -Destination $stage
-          Copy-Item -LiteralPath docs/development/rust-cli-migration.md -Destination $stage
           $bazel = New-Item -ItemType Directory -Force (Join-Path $stage 'toolchain/bazel')
-          Get-ChildItem examples/qualification/builtin-bazel -Filter 'rules_cc-*.patch' -File |
+          Get-ChildItem resources/bazel/patches -Filter 'rules_cc-*.patch' -File |
               Copy-Item -Destination $bazel
           $dependencies = foreach ($dependency in $cargo.packages | Where-Object id -ne $package.id) {
               $files = @(Get-ChildItem -LiteralPath (Split-Path $dependency.manifest_path) -File | Where-Object Name -Match '^(LICEN[CS]E|COPYRIGHT|NOTICE|COPYING)')
@@ -175,15 +174,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { cell: managed-xmake-msvc, compiler: msvc, harness: managed }
-          - { cell: managed-xmake-clang-cl, compiler: clang-cl, harness: managed }
-          - { cell: native-xmake-msvc, compiler: msvc, harness: native }
-          - { cell: native-xmake-clang-cl, compiler: clang-cl, harness: native }
-          - { cell: native-bazel-msvc, compiler: msvc, harness: bazel }
-          - { cell: native-bazel-clang-cl, compiler: clang-cl, harness: bazel }
-          - { cell: managed-bazel-msvc, compiler: msvc, harness: migration }
-          - { cell: migration, compiler: msvc, harness: migration }
-          - { cell: package-conan, compiler: clang-cl, harness: package }
+          - { cell: managed-xmake-msvc, compiler: msvc, scenario: release::managed_xmake, bazel: false }
+          - { cell: managed-xmake-clang-cl, compiler: clang-cl, scenario: release::managed_xmake, bazel: false }
+          - { cell: native-xmake-msvc, compiler: msvc, scenario: release::native_xmake, bazel: false }
+          - { cell: native-xmake-clang-cl, compiler: clang-cl, scenario: release::native_xmake, bazel: false }
+          - { cell: native-bazel-msvc, compiler: msvc, scenario: release::native_bazel, bazel: true }
+          - { cell: native-bazel-clang-cl, compiler: clang-cl, scenario: release::native_bazel, bazel: true }
+          - { cell: managed-bazel-msvc, compiler: msvc, scenario: managed_bazel, bazel: true }
+          - { cell: package-conan, compiler: clang-cl, scenario: release::release_package, bazel: true }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -193,50 +191,45 @@ jobs:
         with:
           artifact-ids: ${{ needs.bundle.outputs.archive-id }}
           path: build/rc/in
+      - name: Verify the archive and select its Almond CLI
+        env:
+          ARCHIVE_SHA: ${{ needs.bundle.outputs.sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = 'build/rc/in/almond-windows-x64.zip'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA) { throw 'Archive checksum changed.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath build/rc/bin
+          $binary = (Resolve-Path build/rc/bin/almond.exe).Path
+          "ALMOND_QUALIFICATION_EXE=$binary" >> $env:GITHUB_ENV
       - uses: ./.github/actions/windows-qualification
+        id: tools
         with:
           compiler: ${{ matrix.compiler }}
           cppstd: '20'
           mode: debug
-          generate-profiles: 'false'
+          prepare-bazel: ${{ matrix.bazel }}
       - name: Test the downloaded binary
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: ${{ matrix.scenario }}
+        env:
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/rc/q
+          ALMOND_QUALIFICATION_MSBUILD: ${{ steps.tools.outputs.msbuild }}
+      - name: Record qualification evidence
         env:
           ARCHIVE_SHA: ${{ needs.bundle.outputs.sha256 }}
           SOURCE_SHA: ${{ needs.bundle.outputs.commit }}
           COMPILER: ${{ matrix.compiler }}
           CELL: ${{ matrix.cell }}
-          HARNESS: ${{ matrix.harness }}
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $archive = 'build/rc/in/almond-windows-x64.zip'
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA) { throw 'Archive checksum changed.' }
-          Expand-Archive -LiteralPath $archive -DestinationPath build/rc/bin
-          $binary = (Resolve-Path build/rc/bin/almond.exe).Path
           $pins = Get-Content resources/config/windows-tools.json -Raw | ConvertFrom-Json
-          $conan = (Get-Command conan.exe).Source
-          $toolRoot = (New-Item -ItemType Directory -Force build/rc/tools).FullName
-          $parameters = @('--almond', $binary, '--conan', $conan, '--work', 'build/rc/q')
-          $backend = if ($env:HARNESS -eq 'bazel') { 'bazel' } else { 'xmake' }
-          $tools = & $binary --workspace $toolRoot --conan-path $conan env setup --backend $backend | ConvertFrom-Json
-          $msbuild = Join-Path $tools.windows.visual_studio 'MSBuild/Current/Bin/amd64/MSBuild.exe'
-          if ($env:HARNESS -ne 'bazel') { $parameters += '--xmake', $tools.tools.xmake }
-          if ($env:HARNESS -ne 'package') { $parameters += '--msbuild', $msbuild }
-          if ($env:HARNESS -notin @('migration', 'package')) { $parameters += '--compiler', $env:COMPILER }
-          if ($env:HARNESS -eq 'managed') { $parameters += '--dependency-file' }
-          if ($backend -eq 'bazel') {
-              $parameters += '--bazel', $tools.tools.bazel
-          } elseif ($env:HARNESS -eq 'package' -or $env:CELL -eq 'managed-bazel-msvc') {
-              $bazel = & $binary --workspace $toolRoot --conan-path $conan env setup --backend bazel | ConvertFrom-Json
-              $parameters += '--bazel', $bazel.tools.bazel
-          }
-          if ($env:HARNESS -eq 'package' -and !(Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
-              $env:Path = (Join-Path $tools.windows.visual_studio 'Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja') + ';' + $env:Path
-          }
-          python -B "tests/qualification/verify_rust_$env:HARNESS.py" @parameters
+          $method = "Rust scenario $env:SCENARIO with the archive CLI"
           $proof = Get-Item -LiteralPath build/rc/q/contract.json
           if ($proof.Length -eq 0) { throw 'Missing qualification receipt.' }
-          $check = @{id=$env:CELL; status='pass'; environment="GitHub Actions windows-2025; $env:COMPILER; SDK $($pins.sdk_version)"; method="verify_rust_$env:HARNESS.py with the archive CLI"; receipt='contract.json'; receipt_sha256=(Get-FileHash -LiteralPath $proof.FullName -Algorithm SHA256).Hash}
+          $check = @{id=$env:CELL; status='pass'; environment="GitHub Actions windows-2025; $env:COMPILER; SDK $($pins.sdk_version)"; method=$method; receipt='contract.json'; receipt_sha256=(Get-FileHash -LiteralPath $proof.FullName -Algorithm SHA256).Hash}
           @{schema_version=1; commit=$env:SOURCE_SHA; archive_sha256=$env:ARCHIVE_SHA; checks=@($check)} |
               ConvertTo-Json -Depth 6 | Set-Content build/rc/q/evidence.json -Encoding utf8
       - uses: actions/upload-artifact@v7

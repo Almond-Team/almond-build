@@ -12,7 +12,7 @@ Rust CLI подготавливает инструменты Windows, разре
 | --- | --- |
 | `-h`, `--help`, `help` | Справка текущей команды, группы или корня. |
 | `-V`, `--version` | Версия CLI. |
-| `--workspace <DIR>` | Каталог начала поиска манифеста. По умолчанию текущий каталог. Для init и adopt также база относительного назначения, для qualify — начало поиска checkout. |
+| `--workspace <DIR>` | Каталог начала поиска манифеста. По умолчанию текущий каталог. Для init и adopt также база относительного назначения. |
 | `--format <FORMAT>` | `human`, `json`, `ndjson`. Без флага CLI выбирает `human`, когда stdout подключён к терминалу. При перенаправлении сохраняется исходный JSON результата. |
 | `--color <WHEN>` | `auto` по умолчанию, `always`, `never`. Применяется к human. |
 | `--non-interactive` | Отключает взаимодействие с дочерними инструментами. |
@@ -55,10 +55,10 @@ almond project info --format ndjson
 
 ## Команды
 
-- [Проект](#project) · [Среда](#env) · [Инструменты](#tool-и-qualify)
+- [Проект](#project) · [Среда](#env) · [Инструменты](#tool)
 - [Зависимости](#deps) · [Сборка](#build) · [Компиляция](#compile) · [IDE](#ide)
 - [Тесты](#test) · [Производительность](#perf-и-inspect) · [Инспекция](#inspect) · [Качество](#quality)
-- [Пакеты](#package) · [Квалификация](#qualify) · [Выпуск](#release)
+- [Пакеты](#package) · [Выпуск](#release)
 
 ### env
 
@@ -140,8 +140,6 @@ Options:
           C++ language baseline
       --kind <KIND>
           Scaffold an application or a library [possible values: app, library]
-      --manifest-format <MANIFEST_FORMAT>
-          Use Lua by default, or select TOML during the migration period [possible values: lua, toml]
       --offline
           Prepare locks from cached inputs and installed tools
       --scaffold-only
@@ -175,58 +173,12 @@ Options:
           C++ language baseline
       --kind <KIND>
           Scaffold an application or a library [possible values: app, library]
-      --manifest-format <MANIFEST_FORMAT>
-          Use Lua by default, or select TOML during the migration period [possible values: lua, toml]
       --offline
           Prepare locks from cached inputs and installed tools
       --scaffold-only
           Write project files and defer toolchain preparation until the first build
       --with <NAME>
           Enable an optional workspace integration. Repeat for multiple integrations [possible values: agents, graphify, openspec]
-```
-
-#### `project migrate`
-
-Preview, apply, or roll back migration from almond.toml to almond.lua
-
-```text
-Usage: almond project migrate [OPTIONS] <COMMAND>
-```
-
-#### `project migrate preview`
-
-Validate the old manifest and print the equivalent Lua and its candidate ID
-
-```text
-Usage: almond project migrate preview [OPTIONS]
-
-Options:
-      --solution <SOLUTION>            Previous Visual Studio solution with project GUIDs, relative to the workspace
-```
-
-#### `project migrate apply`
-
-Apply the reviewed candidate while keeping a byte-exact backup
-
-```text
-Usage: almond project migrate apply [OPTIONS] <ID>
-
-Arguments:
-  <ID>  Full candidate ID returned by preview
-
-Options:
-      --solution <SOLUTION>            The same previous solution used for the preview
-```
-
-#### `project migrate rollback`
-
-Restore the original TOML after checking that the generated Lua is unchanged
-
-```text
-Usage: almond project migrate rollback [OPTIONS] <ID>
-
-Arguments:
-  <ID>  Candidate ID returned by the successful apply
 ```
 
 #### `project check-lua`
@@ -375,7 +327,7 @@ Arguments:
 
 #### `project profile add`
 
-Add a profile to TOML or print the equivalent Lua declaration
+Print a Lua declaration for a new profile
 
 ```text
 Usage: almond project profile add [OPTIONS] <NAME>
@@ -392,7 +344,7 @@ Options:
 
 #### `project profile default`
 
-Change the default in TOML or print the Lua workspace declaration
+Print the Lua declaration that selects the default profile
 
 ```text
 Usage: almond project profile default [OPTIONS] <NAME>
@@ -570,6 +522,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -910,6 +863,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -932,6 +886,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -954,6 +909,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -976,6 +932,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -998,6 +955,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1020,6 +978,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1042,6 +1001,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1064,6 +1024,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1098,6 +1059,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1120,6 +1082,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1142,6 +1105,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1354,6 +1318,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
       --filter <FILTER>                Select targets by name or glob
@@ -1377,6 +1342,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
       --filter <FILTER>                Select targets by name or glob
@@ -1400,6 +1366,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1415,6 +1382,7 @@ Arguments:
   [ARG]...  Backend arguments, or application arguments for run, after --
 
 Options:
+      --instrument-package <NAME>      Apply the instrumentation to this Conan host package. Repeat to select more packages
       --kind <KIND>                    [possible values: asan, ubsan, asan-ubsan]
       --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
       --option <NAME=VALUE>            Override a declared option for the selected configuration
@@ -1423,6 +1391,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
       --filter <FILTER>                Select targets by name or glob
@@ -1434,6 +1403,31 @@ Collect raw LLVM coverage or merge it into a report
 
 ```text
 Usage: almond test coverage [OPTIONS] <COMMAND>
+```
+
+#### `test coverage build`
+
+Build a binary with Clang source-coverage instrumentation
+
+```text
+Usage: almond test coverage build [OPTIONS] [-- <ARG>...]
+
+Arguments:
+  [ARG]...  Backend arguments, or application arguments for run, after --
+
+Options:
+      --instrument-package <NAME>      Apply the instrumentation to this Conan host package. Repeat to select more packages
+      --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
+      --option <NAME=VALUE>            Override a declared option for the selected configuration
+      --profile <PROFILE>              Select a declared build profile
+      --target <TARGET>                Select an exact target name
+      --launch <LAUNCH>                Use a named launch from almond.lua with build run
+      --offline                        Use the local Conan cache
+      --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
+      --database <DATABASE>            Export the compilation database to this file when configuring
+      --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
+  -h, --help                           Print help
 ```
 
 #### `test coverage run`
@@ -1505,6 +1499,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
       --filter <FILTER>                Select targets by name or glob
@@ -1528,6 +1523,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
       --filter <FILTER>                Select targets by name or glob
@@ -1667,6 +1663,7 @@ Options:
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
       --offline                        Use the local Conan cache
       --build-missing                  Let Conan build missing packages
+      --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
 ```
@@ -1937,7 +1934,7 @@ Options:
       --evidence <EVIDENCE>...         Files containing a schema version 1 evidence document
 ```
 
-### tool и qualify
+### tool
 
 `tools` — видимый алиас `tool`. У `tool run` аргументы инструмента после `--` остаются отдельными. `tools luals` устанавливает редакторские декларации, конфигурация сохраняет пользовательские поля. [LuaLS](almond-lua.md#проверка-и-luals)
 
@@ -1979,63 +1976,6 @@ Arguments:
 Options:
       --profile <PROFILE>              Activate the toolchain for this profile before running the executable
       --timeout <TIMEOUT>              Time allowed for the process tree, in seconds [default: 900]
-```
-
-### qualify
-
-Команды используют checkout Almond Build с репозиторием сценариев. `list` и `show` показывают доступные имена и входы. `run` выбирает сценарий, `report` собирает результаты. [Квалификация](../README.md#результаты-квалификации)
-
-#### `qualify`
-
-Run or inspect test harnesses in an Almond Build checkout
-
-```text
-Usage: almond qualify [OPTIONS] <COMMAND>
-```
-
-#### `qualify list`
-
-List qualification harnesses available in this checkout
-
-```text
-Usage: almond qualify list [OPTIONS]
-```
-
-#### `qualify show`
-
-Show the selected harness's own options and requirements
-
-```text
-Usage: almond qualify show [OPTIONS] <SCENARIO>
-
-Arguments:
-  <SCENARIO>  Scenario ID from qualify list
-
-Options:
-      --python <PYTHON>                Python used by the repository's test harness
-```
-
-#### `qualify run`
-
-Execute a repository test harness and save its result receipt
-
-```text
-Usage: almond qualify run [OPTIONS] <SCENARIO> [-- <ARG>...]
-
-Arguments:
-  <SCENARIO>  Scenario ID from qualify list
-  [ARG]...    Arguments passed directly to the harness after --
-
-Options:
-      --python <PYTHON>                Python used by the repository's test harness
-```
-
-#### `qualify report`
-
-Read saved qualification receipts
-
-```text
-Usage: almond qualify report [OPTIONS]
 ```
 
 ## Примеры

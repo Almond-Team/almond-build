@@ -5,8 +5,8 @@
 ## Repository entry points
 
 - Start with `README.md` and the relevant guide under `docs/`. OpenSpec proposals and specifications live under `openspec/`.
-- The Rust crate in `crates/almond-cli/` exposes the `almond` command. Python modules in `src/almond_build/` support checkout qualification tools. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `resources/templates/`.
-- `almond project init` scaffolds a managed project with `almond.lua`. The legacy TOML format is available for migration workflows. Use `--native` for the native templates. `almond project adopt` registers existing native definitions. Review the explicit managed migration before applying it. See `docs/guides/cli.md`, `docs/guides/cli-adopt.md`, and `docs/guides/managed-project.md`.
+- Build the `almond` command with the root Cargo manifest. Rust sources are under `src/` and Cargo integration tests are under `tests/`. The Conan `python_requires` recipe in `conan/almond-build/` provides shared dependency integration. Keep Xmake rules in `xmake/`, Bazel rules in `bazel/`, and generated-project inputs in `resources/templates/`.
+- `almond project init` scaffolds a managed project with `almond.lua`. Use `--native` for the native templates. `almond project adopt` registers existing native definitions. See `docs/guides/cli.md`, `docs/guides/cli-adopt.md`, and `docs/guides/managed-project.md`.
 
 ## Toolchain
 
@@ -27,7 +27,7 @@
 
 - Use the pinned clang-format with `resources/quality/.clang-format` for C++ sources, headers, and module interfaces in examples and tests. The style uses 4-column tab indentation and a 120-column limit. Keep the formatter's configuration as the source for exact rules.
 - Keep headers self-contained and include what they use directly. The formatter groups angle-bracket includes before quoted includes. Preserve macro definitions and preprocessor boundaries that configure headers, and compile affected fixtures when changing include order.
-- Run checks on standalone fixtures from `examples/qualification/` or copies under `build/`. Choose the relevant `tests/verify_*.py` or `scripts/quality.py` entry point. Use `tests/qualification/verify_rust_managed.py` and `tests/qualification/verify_rust_native.py` for CLI workflow changes. Record the toolchain and the operations actually verified.
+- Run C++ checks on standalone fixtures copied from `examples/` into `build/`. Use the Rust scenarios in `tests/windows_qualification.rs` to test the selected CLI binary against MSBuild, Xmake, Bazel and Conan. See `docs/development/setup.md` for the standalone invocation. Record the toolchain and the operations actually verified.
 
 ## Release
 
