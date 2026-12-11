@@ -6,29 +6,19 @@ Bazel 9.2.0 и `rules_cc` 0.2.25 зафиксированы в manifest и ко�
 
 ## Пример потребителя
 
-Подготовьте `$python`, `$profile` и готовые пакеты командами из [инструкции Xmake](conan-xmake.md). Затем создайте отдельный корень сборки для выбранного профиля.
+В копии нативного примера зарегистрируйте Bazel через `almond project adopt --backend bazel`. Подготовьте пакеты для того же Conan host-профиля и импортируйте их в локальный кеш. Скопируйте два патча из `resources/bazel/patches/` рядом с `MODULE.bazel`. [Подготовка пакетов](conan-delivery.md)
+
 
 ```powershell
-$source = 'examples/qualification/bazel-consumer'
-$stage = (New-Item -ItemType Directory -Force -Path build/q/bazel-consumer).FullName
-foreach ($name in 'MODULE.bazel', 'BUILD.bazel', 'main.cpp', 'module_main.cpp') {
-    Copy-Item -LiteralPath (Join-Path $source $name) -Destination $stage
-}
-Get-ChildItem -LiteralPath examples/qualification/builtin-bazel -Filter 'rules_cc-*.patch' -File |
-    Copy-Item -Destination $stage
-conan install $source @profiles --no-remote -of $stage --lockfile-out "$stage/conan.lock"
-conan graph info $source @profiles --no-remote --lockfile "$stage/conan.lock" --format=json `
-    --out-file "$stage/graph.json"
-
-& $python -B scripts/bazel.py --workspace $stage --configuration $profile.profiles.selection `
-    --conan-dir "$stage/build/conan" --output-user-root build/q/bazel-out -- run --experimental_cpp_modules //:consumer
-& $python -B scripts/bazel.py --workspace $stage --configuration $profile.profiles.selection `
-    --conan-dir "$stage/build/conan" --output-user-root build/q/bazel-out -- run --experimental_cpp_modules //:module_consumer
+almond env setup --backend bazel --profile debug
+almond build --backend bazel --profile debug --target //:module_consumer --build-missing
+almond build run --backend bazel --profile debug --target //:module_consumer
 ```
+
 
 ## Метаданные профиля и компоненты
 
-`bazel.py` выбирает совместимый установленный Bazel или Bazelisk и настраивает целевой компилятор, стандарт и CRT из `selection.json`. До запуска сборщика он сравнивает выбор с `almond-bazel.json`. Build-профиль отдельно передаётся Conan и используется для его инструментов.
+Almond выбирает совместимый установленный Bazel или Bazelisk. Host-профиль определяет целевой компилятор, стандарт и CRT. Для нативного проекта Conan-рецепт передаёт метаданные адаптеру через `almond-bazel.json`. Conan отдельно получает build-профиль для своих инструментов.
 
 Цель `//:consumer` получает компонент `core`. BazelDeps импортирует обе статические библиотеки из кеша Conan, публичный заголовок и `ALMOND_CORE_LEVEL`. Для проверки поставки готовые пакеты можно перенести в чистый `CONAN_HOME` через `conan cache save --no-source` и `conan cache restore`. До вызова Bazel следует экспортировать тот же `python_requires` и повторить установку потребителя с `--no-remote`.
 

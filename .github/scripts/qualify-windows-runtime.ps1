@@ -81,8 +81,31 @@ $signature = Get-AuthenticodeSignature -LiteralPath $installer
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|, )O=Microsoft Corporation(?:,|$)') {
     throw 'Visual C++ Redistributable does not have a valid Microsoft Authenticode signature.'
 }
-if ((docker info --format '{{.OSType}}') -cne 'windows') {
-    throw 'A Windows container engine is required on the qualification runner.'
+function Get-DockerOSType {
+    $PSNativeCommandUseErrorActionPreference = $false
+    $type = & docker info --format '{{.OSType}}' 2>$null
+    if ($LASTEXITCODE -eq 0) { $type }
+}
+
+$engine = Get-DockerOSType
+if (!$engine) {
+    $service = Get-Service -Name docker -ErrorAction SilentlyContinue
+    if ($service) {
+        Start-Service -Name docker
+    } else {
+        $daemon = Get-Command dockerd.exe -ErrorAction Stop
+        $null = Start-Process -FilePath $daemon.Source -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput (Join-Path $out 'dockerd.stdout.log') `
+            -RedirectStandardError (Join-Path $out 'dockerd.stderr.log')
+    }
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        Start-Sleep -Seconds 2
+        $engine = Get-DockerOSType
+    } until ($engine -or [DateTime]::UtcNow -ge $deadline)
+}
+if ($engine -cne 'windows') {
+    throw "A Windows container engine is required on the qualification runner. Reported engine: $engine"
 }
 $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
 docker pull $image

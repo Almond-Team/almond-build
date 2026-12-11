@@ -6,23 +6,17 @@
 
 ## Пример пакетной сборки
 
-Выполните из корня репозитория. Выберите доступный в окружении `python.exe` с Conan 2.34.
+Выполните в копии потребителя с установленным Conan 2.34 и подготовленными рецептами. Зарегистрируйте нативные правила командой `almond project adopt --backend xmake`. [Подготовка пакетов](conan-delivery.md)
+
 
 ```powershell
-$python = (Get-Command python.exe).Source
-$env:CONAN_HOME = Join-Path $PWD 'build/q/conan'
-$profile = & $python -B scripts/doctor.py --toolchain-only --write-profiles `
-    --compiler msvc --cppstd 20 --mode debug | ConvertFrom-Json
-$profiles = @('-pr:h', $profile.profiles.host, '-pr:b', $profile.profiles.build)
-
-conan export conan/almond-build
-conan export examples/qualification/private
-conan create examples/qualification/native @profiles --no-remote --build=missing
-conan build examples/qualification/consumer @profiles --no-remote -of build/q/consumer
-& (Get-ChildItem -LiteralPath build/q/consumer -Filter almond_qual_consumer.exe -Recurse).FullName
+almond env setup --backend xmake --profile debug
+almond build --backend xmake --profile debug --target almond_qual_consumer --build-missing
+almond build run --backend xmake --profile debug --target almond_qual_consumer
 ```
 
-Для локальной сборки того же исходного проекта выполните `conan build examples/qualification/native @profiles --no-remote -of build/q/local`. Рецепт вызывает тот же Xmake. Помощник `Xmake` отдельно конфигурирует, собирает и устанавливает цели. `XmakeToolchain` связывает архитектуру, компилятор, стандарт, CRT, SDK и режим с каталогом конфигурации под `build/conan/`. `XmakeDeps` передаёт интерфейс выбранных компонентов и сохраняет порядок архивов. [Описание cpp_info](https://docs.conan.io/2/reference/conanfile/methods/package_info.html)
+
+Рецепт вызывает Xmake для сборки и установки. `XmakeToolchain` связывает архитектуру, компилятор, стандарт, CRT, SDK и режим с каталогом конфигурации. `XmakeDeps` передаёт интерфейс выбранных компонентов и сохраняет порядок архивов. [Описание cpp_info](https://docs.conan.io/2/reference/conanfile/methods/package_info.html)
 
 ## Компоненты и модули
 
@@ -34,10 +28,8 @@ conan build examples/qualification/consumer @profiles --no-remote -of build/q/co
 
 Нативная проверка устанавливает пакет, запускает независимого потребителя и повторяет тест с локальной сборкой. Она меняет partition в копии примера и сравнивает объект импортёра с независимой целью. Неверный CRT проверяется отдельным запуском подготовки.
 
-```powershell
-& $python -B tests/qualification/verify_xmake.py --conan-home $env:CONAN_HOME `
-    --host $profile.profiles.host --build $profile.profiles.build
-```
+[Воспроизведение из checkout](../development/setup.md#нативная-проверка-windows)
+
 
 ## Ограничения
 

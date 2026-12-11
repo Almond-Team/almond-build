@@ -2,9 +2,9 @@ name: Rust CLI
 
 on:
   pull_request:
-    paths: ['Cargo.toml', 'Cargo.lock', 'crates/almond-cli/**', 'conan/almond-build/**', 'resources/**', 'tests/qualification/**', '.github/**']
+    paths: ['Cargo.toml', 'Cargo.lock', 'src/**', 'conan/almond-build/**', 'resources/**', 'examples/**', 'tests/**', '.github/**']
   push:
-    paths: ['Cargo.toml', 'Cargo.lock', 'crates/almond-cli/**', 'conan/almond-build/**', 'resources/**', 'tests/qualification/**', '.github/**']
+    paths: ['Cargo.toml', 'Cargo.lock', 'src/**', 'conan/almond-build/**', 'resources/**', 'examples/**', 'tests/**', '.github/**']
   workflow_dispatch:
 
 permissions:

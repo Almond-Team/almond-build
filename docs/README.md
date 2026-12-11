@@ -20,14 +20,13 @@
 
 - [Полный синтаксис команд и флагов `almond`](reference/cli.md)
 - [Полная схема `almond.lua`, настройки инструментов и расположение артефактов](reference/almond-lua.md)
-- [Справочник совместимости `almond.toml` и переход на Lua](reference/almond-toml.md)
 - [Реестр зависимостей](reference/dependencies.md)
 - [Лицензирование проекта, зависимостей и CodeQL CLI](reference/licensing.md)
 
 ## Разработка
 
 - [Cargo, локальная среда Conan, тесты и выпуск Rust CLI](development/setup.md)
-- [Переход с прежнего CLI и результаты миграции](development/rust-cli-migration.md)
+- [Исторический отчёт квалификации 1.0.0-rc.1](development/rust-cli-migration.md)
 - [Воспроизведение квалификации в Debian под QEMU](development/debian-qualification.md)
 - [Дорожная карта](development/implementation-roadmap.md)
 

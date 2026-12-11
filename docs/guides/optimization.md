@@ -2,18 +2,13 @@
 
 ## Требования
 
-Проверочные программы в `examples/qualification/` используют C++20 и собственные входные данные. Базовые прогоны используют выбранные в манифесте MSVC, clang-cl и Windows SDK. Запускайте команды из корня репозитория тем же Python, в котором доступен Conan 2. Для повторного прогона укажите новый каталог `--work` под `build/q/`. У всех режимов есть отдельные каталоги с командами, результатами и артефактами.
+Проверочные программы в `examples/` используют C++20 и собственные входные данные. Базовые прогоны используют выбранные в манифесте MSVC, clang-cl и Windows SDK. Запускайте команды из корня репозитория тем же Python, в котором доступен Conan 2. Для повторного прогона укажите новый каталог `--work` под `build/q/`. У всех режимов есть отдельные каталоги с командами, результатами и артефактами.
 
 ## SIMD и генераторы
 
 ### Примеры проверки
 
-```powershell
-python -B tests/qualification/verify_simd.py --compiler msvc --providers --work build/q/simd-msvc
-python -B tests/qualification/verify_simd.py --compiler clang-cl --work build/q/simd-clang
-python -B tests/qualification/verify_simd.py --hotspots --work build/q/simd-hotspots
-python -B tests/qualification/verify_kernel_generation.py --work build/q/kernel-generation
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_simd.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_simd.py), [verify_kernel_generation.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_kernel_generation.py)
 
 ### Численный контракт и результаты
 
@@ -48,11 +43,7 @@ ISPC запускается как инструмент машины сборк�
 
 Сравнение на одной нагрузке и отдельное воспроизведение применения профиля.
 
-```powershell
-python -B tests/qualification/verify_optimization.py compare --compiler msvc --legacy-msvc-toolset 14.44.35207 --work build/q/opt12-msvc
-python -B tests/qualification/verify_optimization.py compare --compiler clang-cl --work build/q/opt12-clang
-python -B tests/qualification/verify_optimization.py use --compiler msvc --training build/q/opt12-msvc/profile-typical/training.json --work build/q/opt12-use
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_optimization.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_optimization.py)
 
 Для отдельной сборки используйте `build --optimization baseline`, `lto-full` или `lto-thin` согласно таблице. Для отдельного обучения используйте `train --distribution typical` или `mixed` с нужным компилятором. В обеих нагрузках одни и те же четыре детерминированных набора имитируют обработку показаний с насыщением. `typical` имеет около 2,3% выбросов, `mixed` — около 44,5%. Обучение использует два запуска по 160 циклов на распределение. Replay проверяет все результаты по независимому целочисленному эталону и измеряет семь повторов по 320 циклов, меняя порядок вариантов.
 
@@ -82,9 +73,7 @@ python -B tests/qualification/verify_optimization.py use --compiler msvc --train
 
 ### Пример запуска
 
-```powershell
-python -B tests/qualification/verify_optimization.py spgo --work build/q/opt12-spgo
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_optimization.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_optimization.py)
 
 ### Требования и выходные файлы
 

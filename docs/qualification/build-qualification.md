@@ -30,7 +30,7 @@
 | Bazel и MSVC | C++20, C++23 | В карте импортов отсутствует `std` | В карте импортов отсутствует `probe_value.hpp` |
 | Bazel и clang-cl | C++20, C++23 | Карта импортов сообщает `Module not found: std` | Сканер сообщает, что `probe_value.hpp` не зарегистрирован как header unit |
 
-`tests/qualification/verify_module_features.py` проверяет оба вида импорта отдельно и записывает результаты в `build/q/features/report.json`. Поддержка `import std` в сочетании MSVC и C++20 относится к проверенному расширению этого комплекта MSVC STL.
+[Сценарий исходного прогона](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_module_features.py) проверяет оба вида импорта отдельно и записывает результаты в `build/q/features/report.json`. Поддержка `import std` в сочетании MSVC и C++20 относится к проверенному расширению этого комплекта MSVC STL.
 
 ## IDE
 
@@ -44,12 +44,9 @@
 
 ## Воспроизведение
 
-`tests/qualification/verify_xmake.py` воспроизводит чистый и инкрементальный сценарии по двум указанным Conan-профилям. В Bazel именованный модуль проверяется целью `//:importer` из `examples/qualification/builtin-bazel` с `--experimental_cpp_modules`. Тот же флаг нужен для `//:module_consumer` из примера BazelDeps.
+[Сценарий исходного прогона](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_xmake.py) воспроизводит чистый и инкрементальный сценарии по двум указанным Conan-профилям. В Bazel именованный модуль проверяется целью `//:importer` из `examples/builtin-bazel` с `--experimental_cpp_modules`. Тот же флаг нужен для `//:module_consumer` из примера BazelDeps.
 
-```powershell
-almond qualify show xmake
-almond qualify show module-features
-```
+Для текущего CLI используйте [нативные проверки рабочей копии](../development/setup.md#нативная-проверка-windows).
 
 ## Границы проверки
 

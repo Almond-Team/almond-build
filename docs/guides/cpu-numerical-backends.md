@@ -29,14 +29,9 @@
 
 ## Воспроизведение
 
-Из корня репозитория запустите команды через Python с Conan 2. Для нового прогона выберите свободный каталог `--work` под `build/q/`. `--prepare` разрешает подготовку сторонних пакетов. С подготовленными кешами Conan и Bazel используйте `--offline --conan-home <путь> --bazel-root <путь>`. Сценарий использует lock-файл выбранного режима из `examples/qualification/blas/locks/`.
+Из корня репозитория запустите команды через Python с Conan 2. Для нового прогона выберите свободный каталог `--work` под `build/q/`. `--prepare` разрешает подготовку сторонних пакетов. С подготовленными кешами Conan и Bazel используйте `--offline --conan-home <путь> --bazel-root <путь>`. Сценарий использует lock-файл выбранного режима из `examples/blas/locks/`.
 
-```powershell
-python -B tests/qualification/verify_blas.py --availability --work build/q/blas-availability
-python -B tests/qualification/verify_blas.py --backend none --work build/q/blas-none
-python -B tests/qualification/verify_blas.py --backend openblas --compiler msvc --prepare --work build/q/blas-msvc
-python -B tests/qualification/verify_blas.py --backend openblas --compiler clang-cl --prepare --work build/q/blas-clang
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_blas.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_blas.py)
 
 Сценарий за один прогон готовит метаданные Conan и использует их в Xmake и Bazel. `blas.json` сохраняет полные ссылки Conan, проверки некорректных графов, результаты обеих сборок, численные операции и параметры потоков. Отдельные каталоги `dist` содержат тестовый EXE и провайдерские DLL. Проверка таблицы импортов выявляет пропущенную DLL до запуска. Локальный изолированный запуск ограничивает `PATH` системной папкой и использует DLL из `dist`.
 

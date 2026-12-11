@@ -1,0 +1,19 @@
+name: Use the Windows qualification CLI
+description: Download and verify Almond from the checked-out revision
+inputs:
+  artifact-id:
+    description: Artifact ID from the CLI build job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: build/ci-cli
+    - name: Verify the Almond binary and publish its path
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $binary = ./.github/scripts/verify-windows-qualification-cli.ps1 -Directory build/ci-cli -Commit $env:GITHUB_SHA
+        "ALMOND_QUALIFICATION_EXE=$binary" >> $env:GITHUB_ENV

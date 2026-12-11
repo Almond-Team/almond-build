@@ -24,6 +24,8 @@ almond build run --profile release
 
 Проект получает `almond.lua`, исходники и файлы сборки. Чтобы запускать тесты через `almond test run`, объявите цель `kind "test"`. Задайте `--backend bazel` для основного Bazel, `--also-backend bazel` для второго backend, `--native` для шаблона с вручную редактируемыми целями. `almond env tools` показывает закреплённые версии, а `almond env doctor` проверяет инструменты. Для повторного запуска используйте `--offline`, когда кеш заполнен. [Настройка управляемого проекта](managed-project.md)
 
+При `project init` и `project adopt` можно добавить `--with agents --with graphify` для включения обеих интеграций. Также доступно `--with openspec`, если OpenSpec установлен. [Все интеграции](../reference/cli.md#project-feature)
+
 ### Профили проекта
 
 Профили в `almond.lua` объявляются через `profile`. Для своего имени задайте `mode` явно. Используйте `compiler "clang-cl"` для LLVM с ABI MSVC. `runtime` выбирает CRT, а `cppstd(23)` переопределяет общую версию языка. `defaultprofile` задаёт профиль для команд, когда `--profile` опущен.
@@ -59,7 +61,7 @@ almond ide refresh
 
 ### Квалификация, измерения и поставка
 
-В checkout используйте `almond qualify list` и `almond qualify show <сценарий>`. Для проекта `almond test run` и `almond perf bench run` запускают объявленные цели. `almond package create` создаёт пакет по выбранному графу, `package verify` проверяет его потребление. `almond release requirements`, `describe` и `verify` описывают артефакт и свидетельства готовности. [Поставка Rust CLI](../development/setup.md#публикация-релиза-cli)
+Для проекта `almond test run` и `almond perf bench run` запускают объявленные цели. `almond package create` создаёт пакет по выбранному графу, `package verify` проверяет его потребление. `almond release requirements`, `describe` и `verify` описывают артефакт и свидетельства готовности. [Поставка Rust CLI](../development/setup.md#публикация-релиза-cli)
 
 ## Ограничения
 
@@ -67,4 +69,4 @@ almond ide refresh
 
 ## Справочник команд
 
-[Все команды и форматы](../reference/cli.md) · [Все поля `almond.lua`](../reference/almond-lua.md) · [Совместимость TOML](../reference/almond-toml.md)
+[Все команды и форматы](../reference/cli.md) · [Все поля `almond.lua`](../reference/almond-lua.md)

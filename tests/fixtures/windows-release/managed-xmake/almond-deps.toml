@@ -1,0 +1,7 @@
+[[host]]
+reference = "almond-cli-fixture/1.0"
+bindings = [{ target = "core", component = "api", visibility = "public" }]
+options = { with_marker = "True" }
+
+[[build]]
+reference = "almond-cli-generator/1.0"

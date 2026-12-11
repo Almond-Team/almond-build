@@ -7,7 +7,11 @@ permissions:
   contents: read
 
 jobs:
+  cli:
+    uses: ./.github/workflows/build-windows-qualification-cli.yml
+
   instrumentation:
+    needs: cli
     name: ${{ matrix.compiler }} C++${{ matrix.cppstd }} ${{ matrix.mode }}
     runs-on: windows-2025
     timeout-minutes: 35
@@ -25,6 +29,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ needs.cli.outputs.artifact-id }}
       - uses: ./.github/actions/windows-qualification
         id: tools
         with:
@@ -32,18 +39,15 @@ jobs:
           cppstd: ${{ matrix.cppstd }}
           mode: ${{ matrix.mode }}
           runtime: ${{ matrix.runtime }}
-          instrument-package: almond-qual-diagnostics
-          build-tools: 'true'
+          prepare-bazel: 'true'
       - name: Verify package scope, sanitizer diagnostics and coverage
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-          MODE: ${{ matrix.mode }}
-          CPPSTD: ${{ matrix.cppstd }}
-        run: |
-          $llvm = Split-Path (Get-Command clang-cl.exe).Source
-          $options = @()
-          if ($env:MODE -eq 'asan-ubsan' -and $env:CPPSTD -eq '20') { $options += '--check-cache' }
-          python -B tests/qualification/verify_instrumentation.py --work build/q/i --profile-dir "$env:PROFILE" --llvm $llvm @options
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/i/report
+          ALMOND_QUALIFICATION_INSTRUMENTATION: ${{ matrix.mode }}
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: instrumentation
       - uses: actions/upload-artifact@v7
         if: always()
         with:

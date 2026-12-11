@@ -1,0 +1,50 @@
+name: Build the Windows qualification CLI
+
+on:
+  workflow_call:
+    outputs:
+      artifact-id:
+        description: Immutable archive ID for this workflow run
+        value: ${{ jobs.build.outputs.artifact-id }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and record the CLI
+        env:
+          CARGO_TERM_COLOR: never
+          CARGO_INCREMENTAL: '0'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolchain = 'stable-x86_64-pc-windows-msvc'
+          rustup toolchain install $toolchain --profile minimal
+          $cargo = cargo "+$toolchain" metadata --no-deps --format-version 1 --locked | ConvertFrom-Json
+          $version = ($cargo.packages | Where-Object name -eq 'almond-build-cli').version
+          if (!$version) { throw 'Cargo metadata did not contain the Almond CLI version.' }
+          $commit = git rev-parse HEAD
+          if ($commit -cne $env:GITHUB_SHA) { throw 'Checkout does not match the workflow commit.' }
+          cargo "+$toolchain" build --locked --release --bin almond
+          $stage = New-Item -ItemType Directory -Force 'build/ci-cli'
+          $binary = Join-Path $stage.FullName 'almond.exe'
+          Copy-Item -LiteralPath (Join-Path $cargo.target_directory 'release/almond.exe') -Destination $binary
+          @{ commit = $commit; version = $version; sha256 = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash } |
+            ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage.FullName 'build.json') -Encoding utf8
+          ./.github/scripts/verify-windows-qualification-cli.ps1 -Directory $stage.FullName -Commit $commit
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: almond-qualification-cli-${{ github.run_attempt }}
+          path: build/ci-cli/
+          if-no-files-found: error

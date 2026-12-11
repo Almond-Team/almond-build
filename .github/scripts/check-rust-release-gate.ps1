@@ -47,6 +47,9 @@ $data.checks += @(
 )
 $results += Test-Gate 'optional-ide-failed'
 $data.checks = $complete
+$data.checks = @($complete | Where-Object id -ne 'managed-bazel-msvc')
+$results += Test-Gate 'absent-managed-bazel' 'missing or incomplete release checks: managed-bazel-msvc'
+$data.checks = $complete
 $data.checks = @($data.checks | Select-Object -Skip 1)
 $results += Test-Gate 'absent' "missing or incomplete release checks: $($first.id)"
 $data.checks = @($first) + $data.checks

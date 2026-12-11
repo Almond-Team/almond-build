@@ -33,30 +33,16 @@ almond ide debug rider --solution $export.solution --profile debug
 
 CLI передаёт аргументы и переменные запуска отдельными значениями. `ide debug` подключает нативный отладчик перед выполнением программы. Для уже открытого решения выставьте точку останова и запустите команду с тем же уровнем прав. Для Visual Studio укажите `visual-studio` при генерации и отладке. [Объявление launch](managed-project.md#именованные-конфигурации-запуска)
 
-## Примеры прямой генерации
+## Экспорт нативного проекта
 
-### Прямая генерация из подготовленных входов
-
-Подготовьте нужные Conan-профили и соберите примеры по инструкциям для [Xmake](conan-xmake.md) и [Bazel](conan-bazel.md). Для каждой комбинации профиля и сборщика создаётся отдельное решение.
+Зарегистрируйте нативные определения через `almond project adopt` и проверьте профиль в `almond.lua`. Укажите точные имена Xmake или labels Bazel.
 
 ```powershell
-$xmakeMetadata = (Get-ChildItem -LiteralPath build/q/consumer/build/conan -Recurse `
-    -Filter almond-toolchain.json | Select-Object -First 1).DirectoryName
-& $python -B scripts/solutions.py xmake --workspace examples/qualification/consumer `
-    --conan-dir $xmakeMetadata
-
-& $python -B scripts/solutions.py bazel --workspace $stage --configuration $profile.profiles.selection `
-    --conan-dir "$stage/build/conan" --output-user-root build/q/bazel-out `
-    --target //:consumer --target //:module_consumer
+almond ide generate visual-studio --backend xmake --profile debug --targets app
+almond ide generate visual-studio --backend bazel --profile debug --targets //:app
 ```
 
-Xmake генерирует проект через `vsxmake` в `build/rider/xmake/`. Команды Build, Rebuild и Clean вызывают Xmake с окружением соответствующего Conan-профиля. Генератор записывает путь к метаданным, а запуск проверяет их наличие. [Xmake vsxmake](https://xmake.io/guide/extensions/ide-integration.html)
-
-Для Bazel выбран проектный экспорт Makefile-проектов в `build/rider/bazel/`. Команды IDE вызывают тот же `scripts/bazel.py`, метаданные Conan и target, что и CLI. Передавайте `--target` для каждой исполняемой цели. Lavender использует окружение запуска IDE и собственный интерфейс генерации. Проектный экспорт использует уже реализованную проверку профиля и даёт стабильные GUID по Bazel labels. [Lavender](https://github.com/tmandry/lavender)
-
-Если в графе хотя бы одной выбранной цели есть интерфейс C++-модуля, генератор передаёт `--experimental_cpp_modules` всем проектам решения. Модель кода каждой цели получает пути к включаемым файлам и макросы из её действий компиляции Bazel.
-
-В обоих генераторах `--dll-dir` добавляет каталог в начало PATH локального отладчика. Параметр можно повторить для нескольких каталогов. Xmake сохраняет остальные переменные запуска цели и значения PATH, сгенерированные `vsxmake`. [Проверка отладки](../qualification/build-qualification.md#отладка-решений)
+Команды проектов используют тот же CLI, профиль и подготовленные зависимости. Для launch с DLL объявите нужные runtime-каталоги в Lua. [Настройки решения и запуска](../reference/almond-lua.md#решение-и-запуск)
 
 ## Диагностика и ограничения
 
@@ -68,4 +54,4 @@ Xmake генерирует проект через `vsxmake` в `build/rider/xma
 
 ## Результаты квалификации
 
-Автоматические проверки разбирают оба формата solution и запускают Build, Rebuild и Clean через MSBuild. Ручные прогоны Rider и Visual Studio подтверждают загрузку и действия конкретной версии IDE. Сведения о проверенной версии, среде и прошедших операциях приведены в отчётах. [Матрица сборки и IDE](../qualification/build-qualification.md) · [Квалификация миграции](../development/rust-cli-migration.md)
+Автоматические проверки разбирают оба формата solution и запускают Build, Rebuild и Clean через MSBuild. Ручные прогоны Rider и Visual Studio подтверждают загрузку и действия конкретной версии IDE. Сведения о проверенной версии, среде и прошедших операциях приведены в отчётах. [Матрица сборки и IDE](../qualification/build-qualification.md)

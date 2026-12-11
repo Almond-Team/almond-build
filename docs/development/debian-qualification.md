@@ -120,27 +120,7 @@ if ($arch -eq 'arm64') {
 
 Во второй консоли из корня репозитория задайте тот же каталог и порт. Сначала дождитесь SSH и завершения cloud-init. Затем перенесите только исходники проверок и их вспомогательные модули.
 
-```powershell
-$vm = Join-Path $PWD 'build/q/debian-amd64'
-$port = 2222
-$guest = 'qualification@127.0.0.1'
-$ssh = @('-i', "$vm/identity", '-o', 'IdentitiesOnly=yes', '-o', 'BatchMode=yes',
-    '-o', 'StrictHostKeyChecking=accept-new', '-o', "UserKnownHostsFile=$vm/known_hosts")
-
-& ssh.exe @ssh -p $port $guest 'cloud-init status --wait && uname -m'
-if ($LASTEXITCODE) { throw 'Wait for the guest to finish booting and check serial.log' }
-
-& tar.exe -cf "$vm/fixture.tar" LICENSE NOTICE LICENSES src/almond_build `
-    tests/qualification/verify_linux_sanitizers.py tests/qualification/verify_linux_extended_sanitizers.py `
-    examples/qualification/instrumentation/linux examples/qualification/simd `
-    examples/qualification/benchmarking/codspeed_probe.cpp
-if ($LASTEXITCODE) { throw 'Fixture archive creation failed' }
-& scp.exe @ssh -P $port "$vm/fixture.tar" "${guest}:fixture.tar"
-if ($LASTEXITCODE) { throw 'Fixture upload failed' }
-& ssh.exe @ssh -p $port $guest 'mkdir -p fixture && tar -xf fixture.tar -C fixture'
-if ($LASTEXITCODE) { throw 'Fixture extraction failed' }
-& ssh.exe @ssh -p $port $guest
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_linux_sanitizers.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_linux_sanitizers.py), [verify_linux_extended_sanitizers.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_linux_extended_sanitizers.py)
 
 ### Подготовка инструментов внутри гостя
 
@@ -171,23 +151,13 @@ sudo apt-get install -y g++ python3 clang-16 libclang-rt-16-dev lld-16 llvm-16
 
 Выполняйте команды из `~/fixture`. На x86‑64 запустите проверки Conan-пакетов и двух отдельных runtime. Используйте свежие каталоги `--work` для результатов.
 
-```bash
-cd "$HOME/fixture"
-"$HOME/conan-lab/bin/python" -B tests/qualification/verify_linux_sanitizers.py \
-    --clang clang++-22 --work "$HOME/results-packages"
-python3 -B tests/qualification/verify_linux_extended_sanitizers.py \
-    --clang clang++-22 --mode dataflow --mode type --work "$HOME/results-extended"
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_linux_sanitizers.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_linux_sanitizers.py), [verify_linux_extended_sanitizers.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_linux_extended_sanitizers.py)
 
 Первая команда экспортирует тестовый Conan-рецепт в локальный кеш проверки. Она требует отсутствие нужного пакета до сборки, проверяет повторную установку с `--build=never`, читает экспорт C ABI через `readelf` и отдельно запускает чистый и диагностический сценарии. Вторая команда фиксирует архивы compiler-rt и ожидаемый результат DFSan и TySan.
 
 В AArch64 госте выполните отдельную проверку HWASan с явно выбранным LLD. В отчёте сохраняются версия линковщика и хеш использованного runtime.
 
-```bash
-cd "$HOME/fixture"
-python3 -B tests/qualification/verify_linux_extended_sanitizers.py --clang clang++-16 --linker ld.lld-16 \
-    --mode hwaddress --work "$HOME/results-hwasan"
-```
+Сценарии исходного прогона сохранены в истории Git. [verify_linux_extended_sanitizers.py](https://github.com/Almond-Team/almond-build/blob/a3329db18a802848a2458ce70d77ef2ae3a33528/tests/qualification/verify_linux_extended_sanitizers.py)
 
 Для CodSpeed подготовьте Linux x86‑64 runner 5.8.1 внутри первого гостя. Запуск из руководства по бенчмаркам собирает пример через GCC, один раз подготавливает CPU-симуляцию и выполняет контрольный прогон без сети и отправки результатов. Проверьте `codspeed_checksum=87392256` и ненулевой счётчик инструкций в Callgrind-профиле с символом `scalar`. [Релиз CodSpeed Runner 5.8.1](https://github.com/CodSpeedHQ/codspeed/releases/tag/v5.8.1) · [Команда локального запуска](../guides/benchmarking.md#codspeed-на-c-примере)
 

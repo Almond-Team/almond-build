@@ -3,6 +3,9 @@ name: Windows package cell
 on:
   workflow_call:
     inputs:
+      cli-artifact-id:
+        required: true
+        type: string
       cell:
         required: true
         type: string
@@ -36,6 +39,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ inputs.cli-artifact-id }}
       - uses: ./.github/actions/windows-qualification
         id: tools
         with:
@@ -44,9 +50,13 @@ jobs:
           mode: ${{ inputs.mode }}
           runtime: ${{ inputs.runtime }}
       - name: Audit the locked graph without building dependencies
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: package_cell
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: python -B tests/qualification/verify_delivery.py probe --work build/q/a --profile-dir "$env:PROFILE" --allow-missing
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/a/report
+          ALMOND_QUALIFICATION_PACKAGE_PHASE: probe
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -70,6 +80,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ inputs.cli-artifact-id }}
       - uses: actions/download-artifact@v8
         with:
           name: probe-${{ inputs.cell }}
@@ -81,13 +94,16 @@ jobs:
           cppstd: ${{ inputs.cppstd }}
           mode: ${{ inputs.mode }}
           runtime: ${{ inputs.runtime }}
-          build-tools: 'true'
+          prepare-bazel: 'true'
       - name: Build approved missing binary IDs with Xmake
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: package_cell
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: |
-          python -B tests/qualification/verify_delivery.py build-approved --work build/q/b --profile-dir "$env:PROFILE" `
-              --probe build/q/in/availability.json
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/b/report
+          ALMOND_QUALIFICATION_PACKAGE_PHASE: build-approved
+          ALMOND_QUALIFICATION_PACKAGE_INPUT: build/q/in
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -111,6 +127,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ inputs.cli-artifact-id }}
       - uses: actions/download-artifact@v8
         with:
           name: binaries-${{ inputs.cell }}
@@ -122,27 +141,22 @@ jobs:
           cppstd: ${{ inputs.cppstd }}
           mode: ${{ inputs.mode }}
           runtime: ${{ inputs.runtime }}
-          build-tools: 'true'
+          prepare-bazel: 'true'
       - name: Recheck availability in a clean cache
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: package_cell
         env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: |
-          python -B tests/qualification/verify_delivery.py probe --work build/q/r --profile-dir "$env:PROFILE" `
-              --archive build/q/in/packages.tgz
-      - name: Run Xmake and Bazel consumers and build both solutions
-        env:
-          PROFILE: ${{ steps.tools.outputs.profile-dir }}
-          MSBUILD: ${{ steps.tools.outputs.msbuild }}
-        run: |
-          python -B tests/qualification/verify_delivery.py packaged --work build/q/u --profile-dir "$env:PROFILE" `
-              --archive build/q/in/packages.tgz --binaries build/q/in/binaries.json --msbuild "$env:MSBUILD"
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/u/report
+          ALMOND_QUALIFICATION_PACKAGE_PHASE: packaged
+          ALMOND_QUALIFICATION_PACKAGE_INPUT: build/q/in
+          ALMOND_QUALIFICATION_MSBUILD: ${{ steps.tools.outputs.msbuild }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: delivery-${{ inputs.cell }}
-          path: |
-            build/q/u/report/
-            build/q/r/report/
+          path: build/q/u/report/
       - id: result
         if: always()
         env:
@@ -158,6 +172,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: ./.github/actions/use-windows-qualification-cli
+        with:
+          artifact-id: ${{ inputs.cli-artifact-id }}
       - uses: actions/download-artifact@v8
         with:
           name: binaries-${{ inputs.cell }}
@@ -168,16 +185,15 @@ jobs:
           compiler: msvc
           cppstd: '20'
           mode: debug
-          build-tools: 'true'
+          prepare-bazel: 'true'
       - name: Test editable submodules in separate clones
+        uses: ./.github/actions/run-windows-qualification
+        with:
+          scenario: editable_consumers
         env:
-          DEBUG_PROFILE: ${{ steps.tools.outputs.profile-dir }}
-        run: |
-          $release = python -B scripts/doctor.py --toolchain-only --write-profiles --profile-dir build/q/p `
-              --compiler msvc --cppstd 20 --mode release | ConvertFrom-Json
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tests/qualification/verify_editable.py --work build/q/e --profile-dir "$env:DEBUG_PROFILE" `
-              --release-profile-dir $release.profiles.directory --archive build/q/in/packages.tgz
+          ALMOND_QUALIFICATION_SETUP: ${{ steps.tools.outputs.setup-report }}
+          ALMOND_QUALIFICATION_WORK: build/q/e/report
+          ALMOND_QUALIFICATION_PACKAGE_INPUT: build/q/in
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -196,16 +212,14 @@ jobs:
           BUILD_APPROVED: ${{ needs.build-approved.outputs.outcome || needs.build-approved.result }}
           PACKAGED: ${{ needs.packaged.outputs.outcome || needs.packaged.result }}
           EDITABLE: ${{ needs.editable.result }}
+        shell: pwsh
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          results = {name.lower(): os.environ[name]
-                     for name in ("PROBE", "BUILD_APPROVED", "PACKAGED", "EDITABLE")}
-          Path(os.environ["CELL"] + ".json").write_text(json.dumps(results), encoding="utf-8")
-          PY
+          @{
+            probe = $env:PROBE
+            build_approved = $env:BUILD_APPROVED
+            packaged = $env:PACKAGED
+            editable = $env:EDITABLE
+          } | ConvertTo-Json | Set-Content -LiteralPath "$env:CELL.json" -Encoding utf8
       - uses: actions/upload-artifact@v7
         with:
           name: status-${{ inputs.cell }}

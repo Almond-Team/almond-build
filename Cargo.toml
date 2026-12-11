@@ -17,30 +17,37 @@ include = [
     "/LICENSE",
     "/LICENSES/**",
     "/NOTICE",
-    "/crates/almond-cli/**",
+    "/src/**",
+    "/tests/backend_adapter.rs",
+    "/tests/lua_cli.rs",
     "/conan/almond-build/**",
-    "/examples/qualification/builtin-bazel/rules_cc-*.patch",
-    "/examples/qualification/managed-almond-math/almond.toml",
+    "/resources/bazel/patches/rules_cc-*.patch",
     "/resources/config/windows-tools.json",
     "/resources/config/dependency-catalog.json",
     "/resources/luals/**",
     "/resources/quality/**",
     "/resources/templates/**",
     "/tests/qualification/fixtures/cli-migration/**/almond.lua",
+    "/tests/windows_qualification.rs",
+    "/tests/windows_qualification/**",
 ]
 
 [[bin]]
 name = "almond"
-path = "crates/almond-cli/src/main.rs"
+path = "src/main.rs"
 
 [[test]]
 name = "backend_adapter"
-path = "crates/almond-cli/tests/backend_adapter.rs"
+path = "tests/backend_adapter.rs"
 harness = false
 
 [[test]]
 name = "lua_cli"
-path = "crates/almond-cli/tests/lua_cli.rs"
+path = "tests/lua_cli.rs"
+
+[[test]]
+name = "windows_qualification"
+path = "tests/windows_qualification.rs"
 
 [dependencies]
 blake3 = "1.8"
