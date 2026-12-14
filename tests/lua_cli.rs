@@ -140,6 +140,79 @@ fn tools_luals_rejects_invalid_existing_config_before_installing() {
 }
 
 #[test]
+fn human_errors_keep_paths_and_machine_errors_keep_events() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("almond.lua");
+    fs::write(&path, "workspace \"demo\"\ninvalid = )\n").unwrap();
+    let human = call(
+        temp.path(),
+        &["ide", "refresh", "--format", "human", "--color", "never"],
+    );
+    let text = String::from_utf8(human.stderr).unwrap();
+    assert_eq!(human.status.code(), Some(1));
+    assert!(
+        human.stdout.is_empty()
+            && text.contains("ide.refresh")
+            && text.contains("almond.lua:2:")
+            && !text.contains('\x1b'),
+        "{text}"
+    );
+    fs::write(&path,"workspace \"demo\"\n backend \"xmake\"\n defaultprofile \"debug\"\nprofile \"debug\"\nproject \"app\"\n kind \"executable\"\n files {\"main.cpp\"}\n").unwrap();
+    let id = "b".repeat(64);
+    let human = call(
+        temp.path(),
+        &["--format", "human", "ide", "refresh", "--request", &id],
+    );
+    assert!(
+        String::from_utf8(human.stderr)
+            .unwrap()
+            .contains(&format!("{id}.json"))
+    );
+    let invalid = call(
+        temp.path(),
+        &[
+            "--format",
+            "json",
+            "build",
+            "--build-missing",
+            "--no-build-missing",
+        ],
+    );
+    assert_eq!(invalid.status.code(), Some(2));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&invalid.stdout).unwrap()["diagnostic_code"],
+        "ALMOND-CLI-ARGUMENT"
+    );
+    for format in ["json", "ndjson"] {
+        let result = call(
+            temp.path(),
+            &[
+                "ide",
+                "refresh",
+                "--request",
+                &id,
+                "--format",
+                format,
+                "--color",
+                "always",
+            ],
+        );
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stderr.is_empty() && !result.stdout.contains(&27));
+        let events = String::from_utf8(result.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(events.len(), if format == "ndjson" { 2 } else { 1 });
+        let last = events.last().unwrap();
+        assert_eq!(last["diagnostic_code"], "ALMOND-OPERATION");
+        assert_eq!(last["status"], "failed");
+        assert_eq!(last["task_id"], events[0]["task_id"]);
+    }
+}
+
+#[test]
 fn managed_reads_lua_from_nested_directory_and_preserves_dependency_context() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(temp.path().join("almond.lua"), MANAGED).unwrap();

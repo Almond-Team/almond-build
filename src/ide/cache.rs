@@ -81,7 +81,12 @@ pub(super) fn key(
     Ok(Some(hash.finalize().to_hex().to_string()))
 }
 
-pub(super) fn load(root: &Path, path: &Path, key: &str) -> Result<Option<Report>> {
+pub(super) fn load(
+    root: &Path,
+    path: &Path,
+    key: &str,
+    baseline: Option<&super::baseline::Baseline>,
+) -> Result<Option<Report>> {
     let Some(mut receipt) = fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Receipt<Report>>(&bytes).ok())
@@ -94,10 +99,21 @@ pub(super) fn load(root: &Path, path: &Path, key: &str) -> Result<Option<Report>
     {
         return Ok(None);
     }
+    if let Some(base) = baseline
+        && (!base.reusable() || base.path != receipt.report.solution)
+    {
+        return Ok(None);
+    }
     for (path, hash) in &receipt.outputs {
+        if baseline.is_some_and(|base| base.path == *path) {
+            continue;
+        }
         if !path.starts_with(root) || crate::storage::current_hash(path)?.as_ref() != Some(hash) {
             return Ok(None);
         }
+    }
+    if let Some(base) = baseline {
+        base.verify_current()?;
     }
     for row in receipt.report.profiles.values_mut() {
         row.mark_reused();

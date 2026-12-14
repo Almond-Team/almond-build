@@ -274,7 +274,7 @@ def verify(args):
         assert f"profile-{profile}" in path and path.endswith("$Path$")
     [refresh_run] = [config for config in configs if config.attrib["name"] == "Refresh Solution (sln)"]
     assert refresh_run.find(".//option[@name='PROGRAM_PARAMETERS']").attrib["value"] == (
-        f'--workspace "{root}" ide refresh --request {rider["request"]}'
+        f'--format human --workspace "{root}" ide refresh --request {rider["request"]}'
     )
     assert refresh_run.find("./method/option") is None
     assert {node.attrib["value"] for node in refresh_run.findall(".//option[@name='CONFIGURATION']")} == set(profiles)

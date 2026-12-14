@@ -22,6 +22,8 @@ pub(crate) const HOME_INPUT_FILES: &[&str] = &[
 ];
 
 mod extensions;
+mod policy;
+pub use policy::{BuildMode, PackageBuild};
 pub mod package;
 pub mod sources;
 
@@ -246,15 +248,36 @@ impl<'a> Conan<'a> {
         profile_name: &str,
         build_missing: bool,
     ) -> Result<(Graph, PreparedConan, Option<Clang>)> {
-        self.prepare_for_build(project, profile_name, build_missing, false, "")
+        self.prepare_for_build(
+            project,
+            profile_name,
+            BuildMode::for_missing(build_missing),
+            "",
+        )
     }
 
     pub(crate) fn prepare_for_build(
         &self,
         project: &ProjectSpec,
         profile_name: &str,
-        build_missing: bool,
-        build_editable: bool,
+        package_mode: BuildMode,
+        host_conf: &str,
+    ) -> Result<(Graph, PreparedConan, Option<Clang>)> {
+        self.prepare_profile(project, profile_name, package_mode, host_conf)
+            .map_err(|source| {
+                Box::new(crate::output::diagnostic::Preparation {
+                    profile: profile_name.to_owned(),
+                    policy: package_mode.argument(),
+                    source,
+                }) as Box<dyn std::error::Error>
+            })
+    }
+
+    fn prepare_profile(
+        &self,
+        project: &ProjectSpec,
+        profile_name: &str,
+        package_mode: BuildMode,
         host_conf: &str,
     ) -> Result<(Graph, PreparedConan, Option<Clang>)> {
         if project.native {
@@ -396,7 +419,7 @@ impl<'a> Conan<'a> {
                 .unwrap_or_default(),
         };
         let miss = match fs::read_to_string(&stamp) {
-            _ if build_editable => "editable-build-requested",
+            _ if package_mode == BuildMode::Editable => "editable-build-requested",
             Ok(prior) if prior != fingerprint => "inputs-changed",
             Ok(_) if !managed_files_present => "managed-files-missing",
             Ok(_) => match Graph::read(&graph_path) {
@@ -455,14 +478,7 @@ impl<'a> Conan<'a> {
         args.extend(profile_arguments(&candidate_host, &candidate_build));
         self.push_remote(&mut args);
         args.extend([
-            if build_editable {
-                "--build=editable"
-            } else if build_missing {
-                "--build=missing"
-            } else {
-                "--build=never"
-            }
-            .into(),
+            package_mode.argument().into(),
             "--output-folder".into(),
             staged
                 .as_ref()

@@ -4,6 +4,19 @@
 
 Тестовая библиотека `almond-qual-native` использует `almond-qual-private` и экспортирует C++-модуль. Два потребителя используют одни и те же ревизии из `examples/consumer/conan.lock`. Conan выбирает бинарники по отдельным host- и build-профилям. Xmake выпускает архивы, оба сборщика компилируют модуль из исходников пакета для своего профиля. [Подготовка Windows](windows-setup.md) · [Пример Xmake](conan-xmake.md) · [Пример Bazel](conan-bazel.md)
 
+## Выбор режима сборки пакетов
+
+При разработке `almond deps sync --profile debug` и обычный `almond build` разрешают Conan собрать отсутствующие бинарники. Явный `--build-missing` сохраняет это поведение. Для проверки готовности используйте `--no-build-missing`. С `--offline` Conan пропускает remotes, но сборка по-прежнему требует доступных исходников и инструментов. Для сборки зарегистрированных editable используйте только `--build-editable` без флагов выбора недостающих пакетов.
+
+```powershell
+almond deps sync --profile debug
+almond build configure --profile debug --offline --no-build-missing
+almond build --profile debug --build-editable
+almond ide generate rider --profile debug --no-build-missing
+```
+
+В пакетном CI `probe` проверяет наличие бинарников в строгом режиме. Только `build-approved` создаёт одобренные пакеты. В `packaged` CLI и команды Build и Rebuild экспортированных проектов требуют готовых бинарников из проверенного архива. Режим не меняет lock или выбор профиля.
+
 ## Маршрут поставки
 
 Для managed-проекта начните с требований в `almond.lua` или отдельного `dependencyfile`. У нативного проекта источником служит рецепт `conanfile.py`. `almond deps sync --profile debug` подготавливает активную конфигурацию с её lock. Для управляемой правки проверьте кандидат от `deps add`, `remove` или `update`, затем примените его через `deps lock apply <id>`. Далее приведён также маршрут прямой работы с инструментами из checkout. [Схема требований](../reference/almond-lua.md#conan-и-системные-зависимости) · [Команды зависимостей](../reference/cli.md#deps)

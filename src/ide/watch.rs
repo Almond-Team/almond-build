@@ -34,7 +34,11 @@ pub fn run(
     sink: &Output,
 ) -> Result<Value> {
     let cancellation = Cancellation::from_console()?;
-    let options = saved_request(root, request)?;
+    let options = {
+        let _lock = crate::build::workspace_lock(root, &cancellation)?;
+        super::recover_exports(root)?;
+        saved_request(root, request)?
+    };
     let tools = project.settings.cli.clone();
     let watcher = Watch::new(root)?;
     let initial = fingerprint(root, &project, &options, true)?;
@@ -43,6 +47,7 @@ pub fn run(
         &mut project,
         Command::Generate(options.clone()),
         &cancellation,
+        true,
     )?;
     let mut active = State {
         inputs: initial,
@@ -77,7 +82,7 @@ pub fn run(
             Err(_) if cancellation.requested() => break,
             Err(error) => {
                 active.rejected += 1;
-                sink.watch_notice("watch_rejected_inputs", &Value::Null, Some(&error.to_string()))?;
+                sink.watch_notice("watch_rejected_inputs", &Value::Null, Some(error.as_ref()))?;
             }
         }
     }
@@ -105,7 +110,14 @@ fn refresh(
     let mut project = crate::manifest::read(root)?;
     project.settings.cli = tools.clone();
     let changed = fingerprint(root, &project, options, true)?;
-    if changed == active.inputs {
+    if changed == active.inputs
+        && (active
+            .latest
+            .solution
+            .extension()
+            .is_none_or(|ext| ext != "sln")
+            || active.latest.solution.is_file())
+    {
         return Ok(false);
     }
     let report = generate(
@@ -113,6 +125,7 @@ fn refresh(
         &mut project,
         Command::Generate(options.clone()),
         cancellation,
+        true,
     )?;
     active.inputs = changed;
     let published = report.changed_outputs != 0;

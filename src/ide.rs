@@ -1,3 +1,4 @@
+mod baseline;
 mod bazel;
 mod cache;
 #[cfg(windows)]
@@ -7,18 +8,21 @@ mod external;
 mod msbuild;
 mod rider;
 mod select;
+mod sln;
 mod solution;
+#[cfg(test)]
+mod solution_tests;
 #[cfg(windows)]
 pub mod visual_studio;
 pub mod watch;
 
 use crate::build;
-use crate::conan::{Conan, PreparedConan};
+use crate::conan::{Conan, PackageBuild, PreparedConan};
 use crate::model::{Backend, Launch, ProjectSpec, TargetKind};
 use crate::process::Cancellation;
 use crate::project_files::{ItemKind, add_filters, collect_files};
 use crate::settings::{Tool, ToolPaths};
-use crate::storage::{publish, workspace_directory, write_if_changed};
+use crate::storage::{self, workspace_directory, write_if_changed};
 use crate::xmake::{NativeTarget, Xmake};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -31,9 +35,11 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Export projects and a solution for the selected IDE.
+    /// Create a solution or update its Almond records, preserving IDE sections in .sln.
+    /// Prepare dependencies without building project targets.
     Generate(Generate),
-    /// Generate a solution and open it in the chosen IDE.
+    /// Create or update Almond records, preserve IDE sections in .sln and open the solution.
+    /// Prepare dependencies without building project targets.
     Open {
         #[command(flatten)]
         options: Generate,
@@ -41,9 +47,9 @@ pub enum Command {
         #[arg(long)]
         executable: Option<PathBuf>,
     },
-    /// Build and run the named launch saved with a generated solution.
+    /// Build and run the saved launch with its arguments, directory and environment.
     Run(SolutionRun),
-    /// Build the named launch and attach the chosen IDE before the program runs.
+    /// Build the saved launch with its environment and attach the native debugger before execution.
     Debug {
         #[arg(value_enum)]
         editor: Editor,
@@ -53,13 +59,17 @@ pub enum Command {
         #[arg(long)]
         executable: Option<PathBuf>,
     },
-    /// Regenerate the exported solution using its saved request.
+    /// Update Almond records of an existing .sln, preserving IDE sections. Reuse the saved
+    /// dependency policy without building project targets. Use ide generate to create a solution.
+    #[command(after_help = "Example: almond ide refresh --request <id-from-export>")]
     Refresh {
         /// Select a saved request. Defaults to the most recently exported solution.
         #[arg(long)]
         request: Option<String>,
     },
-    /// Refresh a saved solution when workspace files change.
+    /// Watch inputs and update Almond records of an existing .sln, preserving IDE sections.
+    /// Reuse saved dependency policy without building project targets. Create it with ide generate.
+    #[command(after_help = "Example: almond ide watch --request <id-from-export>")]
     Watch {
         /// Select a saved request. Defaults to the most recently exported solution.
         #[arg(long)]
@@ -75,12 +85,11 @@ pub struct SolutionRun {
     /// Use a profile present in the solution. Defaults to its saved or workspace default profile.
     #[arg(long)]
     profile: Option<String>,
-    /// Use Conan's local cache.
+    /// Disable Conan remotes. Local builds still require sources and tools.
     #[arg(long)]
     offline: bool,
-    /// Let Conan build missing package binaries.
-    #[arg(long)]
-    build_missing: bool,
+    #[command(flatten)]
+    packages: PackageBuild,
 }
 
 #[derive(Args, Clone, Deserialize, Serialize)]
@@ -89,32 +98,35 @@ pub struct SolutionRun {
   almond ide generate rider --target-query \"kind=executable,group=Tools/**\"")]
 pub struct Generate {
     ide: Editor,
-    /// Select a backend enabled in the workspace.
+    /// Override the workspace backend with another enabled backend.
     #[arg(long)]
     pub(crate) backend: Option<Backend>,
     /// Override a declared option for the exported configurations.
     #[arg(long = "option", value_name = "NAME=VALUE")]
     #[serde(default)]
     pub(crate) overrides: Vec<String>,
-    /// Export only this profile. By default all declared profiles are available.
+    /// Export one profile. Defaults to all profiles with the workspace default for launch.
     #[arg(long)]
     profile: Option<String>,
-    /// Put the solution in this workspace directory.
+    /// Override local and project solution directories, relative to the workspace.
     #[arg(long)]
     solution_dir: Option<PathBuf>,
     /// Select the format. Defaults to slnx for Visual Studio and sln for Rider.
     #[arg(long)]
     solution_format: Option<Format>,
-    /// Use the local Conan cache.
+    /// Disable Conan remotes. Local builds still require sources and tools.
     #[arg(long)]
     pub(crate) offline: bool,
-    /// Let Conan build missing packages before exporting the solution.
-    #[arg(long)]
-    pub(crate) build_missing: bool,
+    #[command(flatten)]
+    #[serde(flatten)]
+    pub(crate) packages: PackageBuild,
+    #[arg(skip = 2)]
+    #[serde(default)]
+    request_version: u8,
     /// Also export the compilation database. Uses the selected or default profile.
     #[arg(long)]
     database: Option<PathBuf>,
-    /// Apply a named launch to the generated debugger configuration.
+    /// Save a named launch and its environment for Run and Debug.
     #[arg(long)]
     launch: Option<String>,
     /// Include these exact targets and their dependencies. Defaults to all targets.
@@ -189,6 +201,7 @@ struct Export<'a> {
     directory: PathBuf,
     executable: PathBuf,
     offline: bool,
+    build_missing: bool,
     tools: BTreeMap<&'static str, PathBuf>,
     cli_tools: &'a ToolPaths,
     launch: Option<&'a Launch>,
@@ -231,7 +244,13 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
     } = command
     {
         let editor = options.ide;
-        let result = generate(root, project, Command::Generate(options), &cancellation)?;
+        let result = generate(
+            root,
+            project,
+            Command::Generate(options),
+            &cancellation,
+            false,
+        )?;
         let program = editor_path(
             root,
             &project.settings,
@@ -253,7 +272,7 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
             .spawn()?;
         Ok(result)
     } else {
-        generate(root, project, command, &cancellation)
+        generate(root, project, command, &cancellation, false)
     }
 }
 
@@ -295,7 +314,13 @@ pub fn run(
     options: SolutionRun,
     debug: Option<(Editor, Option<PathBuf>)>,
 ) -> Result<serde_json::Value> {
-    let solution = dunce::canonicalize(root.join(options.solution))?;
+    let requested = root.join(options.solution);
+    let solution = dunce::canonicalize(&requested).map_err(|why| {
+        crate::output::diagnostic::context(
+            format!("open solution {}", requested.display()),
+            why.into(),
+        )
+    })?;
     let relative = solution
         .strip_prefix(root)
         .map_err(|_| "choose a solution exported in the current workspace")?;
@@ -303,8 +328,7 @@ pub fn run(
     let saved = match saved_request(root, Some(id.clone())) {
         Ok(request) => request,
         Err(error)
-            if error
-                .downcast_ref::<std::io::Error>()
+            if crate::output::diagnostic::find::<std::io::Error>(error.as_ref())
                 .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
         {
             let old = blake3::hash(relative.as_os_str().as_encoded_bytes())
@@ -334,13 +358,8 @@ pub fn run(
         .settings
         .cli
         .fallback(saved.cli_tools.as_ref().clone());
-    let mut build = build::Options::from_ide(
-        &saved,
-        profile,
-        launch,
-        options.offline,
-        options.build_missing,
-    );
+    let mut build =
+        build::Options::from_ide(&saved, profile, launch, options.offline, options.packages);
     if let Some((editor, executable)) = debug {
         #[cfg(not(windows))]
         {
@@ -384,9 +403,38 @@ fn saved_request(root: &Path, request: Option<String>) -> Result<Generate> {
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid solution request identifier".into());
     }
-    Ok(serde_json::from_slice(
-        read_saved(root, &requests.join(format!("{id}.json")))?.as_bytes(),
-    )?)
+    let path = requests.join(format!("{id}.json"));
+    let text = read_saved(root, &path).map_err(|why| {
+        crate::output::diagnostic::context(
+            format!("read saved solution request {}", path.display()),
+            why.into(),
+        )
+    })?;
+    let mut saved: Generate = serde_json::from_str(&text)
+        .map_err(|why| format!("invalid solution request {}: {why}", path.display()))?;
+    if saved.request_version > 2 || saved.packages.build_missing && saved.packages.no_build_missing
+    {
+        return Err(format!(
+            "invalid version or conflicting build policies in {}",
+            path.display()
+        )
+        .into());
+    }
+    saved.request_version = 2;
+    Ok(saved)
+}
+
+fn recover_exports(root: &Path) -> Result<()> {
+    for backend in ["xmake", "bazel"] {
+        storage::recover(
+            root,
+            &root
+                .join("build/rider")
+                .join(backend)
+                .join("almond/inventory.json"),
+        )?;
+    }
+    Ok(())
 }
 
 fn generate(
@@ -394,8 +442,11 @@ fn generate(
     project: &mut ProjectSpec,
     command: Command,
     cancellation: &Cancellation,
+    watching: bool,
 ) -> Result<Report> {
+    let updating = watching || matches!(command, Command::Refresh { .. });
     let _lock = build::workspace_lock(root, cancellation)?;
+    recover_exports(root)?;
     let requests = workspace_directory(root, Path::new("build/rider/almond/requests"))?;
     let latest = requests.join("latest");
     let mut options = match command {
@@ -449,6 +500,10 @@ fn generate(
     };
     let solution = directory.join(format!("{}.{extension}", project.name));
     let request = request_id(solution.strip_prefix(root)?)?;
+    let inventory = generated.join("inventory.json");
+    let baseline = matches!(solution_format, Format::Sln)
+        .then(|| baseline::Baseline::load(root, &inventory, &solution, updating))
+        .transpose()?;
     let profiles = if let Some(name) = options.profile.as_deref() {
         vec![project.profile(Some(name))?.0]
     } else {
@@ -464,19 +519,23 @@ fn generate(
         None
     };
     if let Some(key) = &input_key
-        && let Some(mut report) = cache::load(root, &response_path, key)?
+        && let Some(mut report) = cache::load(root, &response_path, key, baseline.as_ref())?
     {
         write_if_changed(&latest, request.as_bytes())?;
         report.timing_ms.files = cache_started.elapsed().as_millis();
         return Ok(report);
     }
-    let view = serde_json::to_vec(&(
+    let mut view = serde_json::to_vec(&(
         &options.profile,
         &options.launch,
         options.offline,
         &options.cli_tools,
         &options.overrides,
     ))?;
+    // Retain existing project paths for legacy exports with the default policy.
+    if !options.packages.enabled() {
+        view.extend_from_slice(b"--no-build-missing");
+    }
     let project_directory = generated
         .join("views")
         .join(blake3::hash(&view).to_hex().as_str());
@@ -513,7 +572,7 @@ fn generate(
     let mut preparations = BTreeMap::new();
     let mut runtime_directories: BTreeMap<&str, Vec<PathBuf>> = BTreeMap::new();
     let mut cpp_standards = BTreeMap::new();
-    let mut compilation_database = None;
+    let mut database = None;
     let mut generated_bazel_headers = bazel::GeneratedHeaders::new();
     let database_profile = options
         .profile
@@ -535,7 +594,12 @@ fn generate(
         tools.insert("ALMOND_VS_ROOT", path.value);
     }
     for &profile in &profiles {
-        let resolved = project.resolve(Some(profile), project.backend, &BTreeMap::new())?;
+        let metadata_error = |why| {
+            crate::output::diagnostic::context(format!("IDE metadata for profile {profile}"), why)
+        };
+        let resolved = project
+            .resolve(Some(profile), project.backend, &BTreeMap::new())
+            .map_err(|why| metadata_error(why.into()))?;
         cpp_standards.insert(profile, resolved.configuration.cppstd);
         if project.backend == Backend::Bazel && !project.native {
             crate::bazel::managed::validate(&resolved)?;
@@ -556,7 +620,7 @@ fn generate(
                 .map(|(name, path)| (name, path.to_owned())),
         );
         let (graph, mut preparation, clang) =
-            conan.prepare(project, profile, options.build_missing)?;
+            conan.prepare(project, profile, options.packages.enabled())?;
         runtime_directories.insert(
             profile,
             graph.runtime_directories().map(Path::to_owned).collect(),
@@ -603,7 +667,8 @@ fn generate(
                 &project_directory,
                 &mut projects,
                 requested_database.is_some(),
-            )?;
+            )
+            .map_err(metadata_error)?;
             // VC++ project items are shared across configurations. Use the same
             // preferred profile as the compilation database for each Bazel output.
             for (name, headers) in report.generated_headers {
@@ -623,12 +688,11 @@ fn generate(
             if let Some(requested) = requested_database {
                 let destination = build::database_path(root, &root.join(requested))?;
                 let bytes = serde_json::to_vec_pretty(&report.compile)?;
-                publish(
-                    root,
-                    &stage.join("database-inventory.json"),
-                    BTreeMap::from([(destination.clone(), bytes)]),
-                )?;
-                compilation_database = Some(destination);
+                database = Some(storage::Database {
+                    inventory: stage.join("database-inventory.json"),
+                    path: destination,
+                    bytes,
+                });
             }
             if let Some(candidate) = candidate {
                 candidate.commit(&runner, project, &resolved, &mut preparation)?;
@@ -645,9 +709,11 @@ fn generate(
                 &project.settings,
                 cancellation,
             )?;
-            xmake.prepare(project, &resolved, &graph, &mut preparation, Vec::new())?;
+            xmake
+                .prepare(project, &resolved, &graph, &mut preparation, Vec::new())
+                .map_err(metadata_error)?;
             if project.native {
-                for native in xmake.targets()? {
+                for native in xmake.targets().map_err(metadata_error)? {
                     add_native(
                         root,
                         &project_directory,
@@ -659,12 +725,11 @@ fn generate(
                 }
             }
             if let Some(requested) = requested_database {
-                compilation_database = Some(build::save_database(
-                    root,
-                    &stage,
-                    &root.join(requested),
-                    &xmake,
-                )?);
+                database = Some(storage::Database {
+                    inventory: stage.join("database-inventory.json"),
+                    path: build::database_path(root, &root.join(requested))?,
+                    bytes: xmake.compilation_database().map_err(metadata_error)?,
+                });
             }
         }
         for projection in &mut projects {
@@ -878,6 +943,7 @@ fn generate(
         directory,
         executable: std::env::current_exe()?,
         offline: options.offline,
+        build_missing: options.packages.enabled(),
         tools,
         cli_tools: &options.cli_tools,
         launch,
@@ -908,23 +974,27 @@ fn generate(
     if matches!(options.ide, Editor::Rider) {
         rider::launches(&model, options.launch.as_deref(), extension, &mut outputs)?;
     }
-    let contents = match solution_format {
-        Format::Sln => solution::sln(&model)?.into_bytes(),
-        Format::Slnx => solution::slnx(&model)?,
-    };
-    outputs.insert(solution.clone(), contents);
+    let mut reviewed = BTreeMap::new();
+    if let Some(baseline) = baseline {
+        baseline.stage(root, solution::sln(&model)?, &mut outputs, &mut reviewed)?;
+    } else {
+        outputs.insert(solution.clone(), solution::slnx(&model)?);
+    }
     outputs.insert(
         requests.join(format!("{request}.json")),
         serde_json::to_vec_pretty(&options)?,
     );
     let mut verified_outputs = (!project.native).then(|| cache::outputs(&outputs));
-    if let Some((verified, database)) = verified_outputs.as_mut().zip(compilation_database.as_ref())
-        && let Some(digest) = crate::storage::current_hash(database)?
-    {
-        verified.insert(database.clone(), digest);
+    if let Some((verified, db)) = verified_outputs.as_mut().zip(database.as_ref()) {
+        verified.insert(
+            db.path.clone(),
+            blake3::hash(&db.bytes).to_hex().to_string(),
+        );
     }
-    let changed_outputs = publish(root, &generated.join("inventory.json"), outputs)?;
-    write_if_changed(&latest, request.as_bytes())?;
+    let compilation_database = database.as_ref().map(|db| db.path.clone());
+    let changed_outputs = storage::publish_export(
+        root, &inventory, outputs, reviewed, database, &latest, &request,
+    )?;
     let report = Report {
         solution,
         profiles: preparations,

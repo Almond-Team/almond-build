@@ -33,15 +33,17 @@ fn write_diagnostics(
         }
         if line.len() as u64 == MAX_LINE_BYTES && !line.ends_with(b"\n") {
             input.skip_until(b'\n')?;
+            continue;
         }
-        let text = String::from_utf8_lossy(&line);
-        if let Some(message) = diagnostic(text.trim(), directory) {
+        if let Some(text) = crate::output::diagnostic::safe_line(&line)
+            && let Some(message) = diagnostic(&text, directory)
+        {
             writeln!(output, "{message}")?;
         }
     }
 }
 
-fn diagnostic(line: &str, directory: &Path) -> Option<String> {
+pub(crate) fn diagnostic(line: &str, directory: &Path) -> Option<String> {
     let (location, message) = line.split_once(": ")?;
     let category = message.split_once(':')?.0;
     if !["error", "fatal error", "warning", "note"]

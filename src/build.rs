@@ -1,5 +1,5 @@
 use crate::bazel::{self, Bazel, ConfiguredTarget};
-use crate::conan::{Conan, PreparedConan};
+use crate::conan::{BuildMode, Conan, PackageBuild, PreparedConan};
 use crate::instrumentation::{Instrumentation, Kind};
 use crate::model::{Backend, Launch, ProjectSpec, TargetKind};
 use crate::process::{Cancellation, CommandOutput, CommandSpec};
@@ -33,14 +33,13 @@ pub struct Options {
     /// Use a named launch from almond.lua with build run.
     #[arg(long)]
     launch: Option<String>,
-    /// Use the local Conan cache.
+    /// Disable Conan remotes. Local builds still require sources and build tools.
     #[arg(long)]
     pub(crate) offline: bool,
-    /// Let Conan build missing packages.
-    #[arg(long)]
-    build_missing: bool,
+    #[command(flatten)]
+    packages: PackageBuild,
     /// Build registered editable Conan dependencies in dependency order.
-    #[arg(long, conflicts_with = "build_missing")]
+    #[arg(long, conflicts_with_all = ["build_missing","no_build_missing"])]
     build_editable: bool,
     /// Export the compilation database to this file when configuring.
     #[arg(long)]
@@ -77,12 +76,16 @@ pub fn compile_database(
 }
 
 impl Options {
+    pub(crate) fn package_mode(&self, operation: &str) -> BuildMode {
+        self.packages.mode(operation, self.build_editable)
+    }
+
     pub fn from_ide(
         saved: &crate::ide::Generate,
         profile: String,
         launch: String,
         offline: bool,
-        build_missing: bool,
+        packages: PackageBuild,
     ) -> Self {
         Self {
             backend: saved.backend,
@@ -91,7 +94,7 @@ impl Options {
             target: None,
             launch: Some(launch),
             offline: saved.offline || offline,
-            build_missing: saved.build_missing || build_missing,
+            packages: packages.override_or(saved.packages),
             build_editable: false,
             database: None,
             prefix: None,
@@ -167,6 +170,15 @@ pub fn checks(
                 Command::Configure(Options {
                     arguments: Vec::new(),
                     launch: None,
+                    packages: if run {
+                        build.packages
+                    } else {
+                        PackageBuild {
+                            no_build_missing: true,
+                            ..Default::default()
+                        }
+                    },
+                    build_editable: run && build.build_editable,
                     ..build.clone()
                 }),
             )?;
@@ -287,6 +299,29 @@ pub fn execute<'a>(
         Command::Clean(options) => ("clean", options),
         Command::Run(options) => ("run", options),
     };
+    let profile = options.profile.as_ref().unwrap_or(&project.default_profile);
+    let target = options.target.as_deref().or_else(|| {
+        options
+            .launch
+            .as_ref()
+            .and_then(|n| project.launches.get(n))
+            .map(|l| l.target.as_str())
+    });
+    let mut stage = format!("{operation} for profile {profile}");
+    if let Some(name) = target {
+        stage.push_str(&format!(", target {name}"));
+    }
+    execute_profile(root, project, operation, options)
+        .map_err(|error| crate::output::diagnostic::context(stage, error))
+}
+
+fn execute_profile<'a>(
+    root: &Path,
+    project: &'a mut ProjectSpec,
+    operation: &'static str,
+    options: Options,
+) -> Result<Report<'a>> {
+    let package_mode = options.package_mode(operation);
     if let Some(backend) = options.backend {
         if !project.backends.contains(&backend) {
             return Err("the requested backend is not enabled for this workspace".into());
@@ -365,13 +400,8 @@ pub fn execute<'a>(
         .map(|tool| tool.conan_conf(&options.instrument_packages))
         .transpose()?
         .unwrap_or_default();
-    let (graph, mut conan, clang) = conan.prepare_for_build(
-        project,
-        profile_name,
-        options.build_missing,
-        options.build_editable,
-        &host_conf,
-    )?;
+    let (graph, mut conan, clang) =
+        conan.prepare_for_build(project, profile_name, package_mode, &host_conf)?;
     let mut xmake = Xmake::new(
         root,
         &stage,
@@ -609,13 +639,8 @@ fn execute_bazel<'a>(
         .map(|tool| tool.conan_conf(&options.instrument_packages))
         .transpose()?
         .unwrap_or_default();
-    let (graph, mut conan, _) = conan.prepare_for_build(
-        project,
-        name,
-        options.build_missing,
-        options.build_editable,
-        &host_conf,
-    )?;
+    let (graph, mut conan, _) =
+        conan.prepare_for_build(project, name, options.package_mode(operation), &host_conf)?;
     let conan_ms = start.elapsed().as_millis();
     let start = Instant::now();
     let mut bazel = Bazel::new(

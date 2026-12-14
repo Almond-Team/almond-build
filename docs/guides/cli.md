@@ -8,6 +8,18 @@
 
 Распакуйте `almond-windows-x64.zip` из GitHub Releases, установите Microsoft Visual C++ Redistributable x64 и добавьте расположение `almond.exe` в `PATH`. Сборка из checkout выполняется через `cargo build --release --locked`. Установите Conan отдельно, затем проверьте окружение через `almond env doctor`. [GitHub Releases](https://github.com/Almond-Team/almond-build/releases) · [Настройка рабочей копии](../development/setup.md) · [Подготовка Windows](windows-setup.md)
 
+## Результат и диагностика
+
+В терминале CLI показывает краткий итог. Для такого же вывода при перенаправлении укажите `--format human --color never`. Команды Rider и MSBuild явно выбирают `human`. При ошибке смотрите stderr. Для автоматизации без флага в пайпе доступен сам результат. С `--format json` он вложен в поле `result`, а `--format ndjson` выдаёт отдельные события с общим идентификатором задачи.
+
+```powershell
+$export = almond ide generate rider | ConvertFrom-Json
+almond ide refresh --request $export.request --format human --color never
+almond ide watch --request $export.request --format ndjson
+```
+
+При первом запуске Conan может собрать недостающие пакеты. Чтобы требовать готовые бинарники, укажите `--no-build-missing` при экспорте. [Форматы результатов и коды возврата](../reference/cli.md#форматы-результатов-и-коды-возврата)
+
 ## Примеры
 
 ### Первая сборка

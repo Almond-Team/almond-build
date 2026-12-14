@@ -19,7 +19,11 @@ Rust CLI подготавливает инструменты Windows, разре
 | `--conan-path`, `--xmake-path`, `--bazel-path`, `--clang-cl-path` | Путь к исполняемому файлу. Для Bazel допускается Bazelisk или закреплённый Bazel. |
 | `--vs-root`, `--conan-home` | Корень установки Visual Studio и каталог кеша Conan соответственно. |
 
-Пути инструментов могут быть абсолютными или относительными от workspace. База остальных путей зависит от операции. Например, `ide generate --solution-dir` разрешается от workspace, а локальный `release describe --artifact` читает переданный файл. `--profile` использует имя профиля из Lua. `--backend` выбирает доступный сборщик. `--offline` применяет локальный кеш на поддерживаемых маршрутах. `--build-missing` разрешает Conan собрать недостающие зависимости. [Приоритет настроек и выходы](almond-lua.md#инструменты-и-локальные-настройки)
+Пути инструментов могут быть абсолютными или относительными от workspace. База остальных путей зависит от операции. Например, `ide generate --solution-dir` разрешается от workspace, а локальный `release describe --artifact` читает переданный файл. `--profile` использует имя профиля из Lua. `--backend` выбирает доступный сборщик. `--offline` отключает Conan remotes. Для локальной сборки по-прежнему нужны исходники и инструменты. [Приоритет настроек и выходы](almond-lua.md#инструменты-и-локальные-настройки)
+
+Для `project generate`, `deps sync`, подготовки и сборки проекта, установки, компиляции, тестов, запуска и экспорта IDE по умолчанию действует `--build-missing`. Conan собирает только нужные пакеты без совместимого бинарника. Явный `--no-build-missing` требует готовых пакетов. Одиночный `--build-editable` выбирает сборку зарегистрированных editable и несовместим с обоими флагами. Проверки, просмотр кандидата lock, перечисление и Clean не получают автоматического разрешения на сборку. `project generate --check` проверяет состояние без записи.
+
+Экспорт IDE готовит зависимости без компиляции целей проекта. `refresh`, `watch`, Build и Rebuild используют режим сохранённого запроса. Для `ide run` и `ide debug` явный флаг меняет его только на этот запуск. У старых запросов без явного выбора применяется новый режим по умолчанию.
 
 ### Форматы результатов и коды возврата
 
@@ -35,7 +39,11 @@ Rust CLI подготавливает инструменты Windows, разре
 
 Машинное событие имеет `schema_version` (сейчас 1), `event`, `operation`, `task_id` (общий для связанных событий), `target`, `status`, `diagnostic_code`, `diagnostic`, `artifacts` и `result`. Отсутствующая цель и диагностика могут быть `null`. В `artifacts` помещаются найденные пути результата, в `result` — полезная нагрузка или сведения о сбое. ANSI в машинном потоке отсутствует. Вывод дочерних операций сохраняется отдельно, в том числе в путях из отчёта. Для запуска из CI задайте `--non-interactive` явно.
 
-Примеры для пустого каталога:
+В `human` экспорт IDE показывает путь решения, сборщик, количество профилей и целей, число изменений, состояние кеша, идентификатор запроса и путь к базе при её наличии. Run и Debug показывают запуск и журналы процесса. Watch сообщает о принятых и отклонённых правках и при остановке выводит счётчики. Для полного результата используйте пайп или явный машинный режим.
+
+При ошибке `human` указывает операцию, код диагностики, известные профиль, цель и этап. Для дочернего инструмента CLI ищет причину в обоих потоках и показывает ограниченную выдержку. При недоступном журнале исходный статус сохраняется. Например, `Missing binary: gtest/1.17.0` в строгом режиме для `debug-tests` можно устранить командой `almond deps sync --profile debug-tests --build-missing`. При `ALMOND-CONAN-LOCK-STALE` сначала проверьте `almond deps lock preview`. При ошибке исходника ориентируйтесь на имя файла, строку и код компилятора, например `main.cpp(1): error C2065`.
+
+Примеры для пустого каталога
 
 ```powershell
 almond env tools --format json
@@ -228,8 +236,9 @@ Options:
       --profile <PROFILE>              Restrict preparation to one profile
       --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
       --option <NAME=VALUE>            Override a declared option for the generated configurations
-      --offline                        Use the local Conan package cache
-      --build-missing                  Allow Conan to build unavailable package binaries
+      --offline                        Disable Conan remotes. Local builds still require sources and tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
 ```
 
 #### `project add-ignore`
@@ -520,8 +529,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -852,6 +862,7 @@ Configure, build, run, or clean a workspace
 ```text
 Usage: almond build [OPTIONS] [-- <ARG>...] [COMMAND]
 
+
 Arguments:
   [ARG]...  Backend arguments, or application arguments for run, after --
 
@@ -861,8 +872,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -884,8 +896,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -907,8 +920,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -930,8 +944,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -953,8 +968,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -976,8 +992,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -999,8 +1016,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1022,8 +1040,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1057,8 +1076,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1080,8 +1100,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1103,8 +1124,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1156,7 +1178,7 @@ Usage: almond ide [OPTIONS] <COMMAND>
 
 #### `ide generate`
 
-Export projects and a solution for the selected IDE
+Create a solution or update its Almond records, preserving IDE sections in .sln. Prepare dependencies without building project targets
 
 ```text
 Usage: almond ide generate [OPTIONS] <IDE>
@@ -1166,23 +1188,25 @@ Arguments:
 
 Options:
       --backend <BACKEND>
-          Select a backend enabled in the workspace [possible values: xmake, bazel]
+          Override the workspace backend with another enabled backend [possible values: xmake, bazel]
       --option <NAME=VALUE>
           Override a declared option for the exported configurations
       --profile <PROFILE>
-          Export only this profile. By default all declared profiles are available
+          Export one profile. Defaults to all profiles with the workspace default for launch
       --solution-dir <SOLUTION_DIR>
-          Put the solution in this workspace directory
+          Override local and project solution directories, relative to the workspace
       --solution-format <SOLUTION_FORMAT>
           Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
       --offline
-          Use the local Conan cache
+          Disable Conan remotes. Local builds still require sources and tools
       --build-missing
-          Let Conan build missing packages before exporting the solution
+          Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing
+          Require ready Conan binaries, overriding the development default or saved policy
       --database <DATABASE>
           Also export the compilation database. Uses the selected or default profile
       --launch <LAUNCH>
-          Apply a named launch to the generated debugger configuration
+          Save a named launch and its environment for Run and Debug
       --targets <TARGET>...
           Include these exact targets and their dependencies. Defaults to all targets
       --target-query <QUERY>
@@ -1195,7 +1219,7 @@ Examples:
 
 #### `ide open`
 
-Generate a solution and open it in the chosen IDE
+Create or update Almond records, preserve IDE sections in .sln and open the solution. Prepare dependencies without building project targets
 
 ```text
 Usage: almond ide open [OPTIONS] <IDE>
@@ -1205,23 +1229,25 @@ Arguments:
 
 Options:
       --backend <BACKEND>
-          Select a backend enabled in the workspace [possible values: xmake, bazel]
+          Override the workspace backend with another enabled backend [possible values: xmake, bazel]
       --option <NAME=VALUE>
           Override a declared option for the exported configurations
       --profile <PROFILE>
-          Export only this profile. By default all declared profiles are available
+          Export one profile. Defaults to all profiles with the workspace default for launch
       --solution-dir <SOLUTION_DIR>
-          Put the solution in this workspace directory
+          Override local and project solution directories, relative to the workspace
       --solution-format <SOLUTION_FORMAT>
           Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
       --offline
-          Use the local Conan cache
+          Disable Conan remotes. Local builds still require sources and tools
       --build-missing
-          Let Conan build missing packages before exporting the solution
+          Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing
+          Require ready Conan binaries, overriding the development default or saved policy
       --database <DATABASE>
           Also export the compilation database. Uses the selected or default profile
       --launch <LAUNCH>
-          Apply a named launch to the generated debugger configuration
+          Save a named launch and its environment for Run and Debug
       --targets <TARGET>...
           Include these exact targets and their dependencies. Defaults to all targets
       --target-query <QUERY>
@@ -1236,7 +1262,7 @@ Examples:
 
 #### `ide run`
 
-Build and run the named launch saved with a generated solution
+Build and run the saved launch with its arguments, directory and environment
 
 ```text
 Usage: almond ide run [OPTIONS] --solution <SOLUTION>
@@ -1244,13 +1270,14 @@ Usage: almond ide run [OPTIONS] --solution <SOLUTION>
 Options:
       --solution <SOLUTION>            An exported .sln or .slnx using --launch, relative to the workspace or absolute
       --profile <PROFILE>              Use a profile present in the solution. Defaults to its saved or workspace default profile
-      --offline                        Use Conan's local cache
-      --build-missing                  Let Conan build missing package binaries
+      --offline                        Disable Conan remotes. Local builds still require sources and tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
 ```
 
 #### `ide debug`
 
-Build the named launch and attach the chosen IDE before the program runs
+Build the saved launch with its environment and attach the native debugger before execution
 
 ```text
 Usage: almond ide debug [OPTIONS] --solution <SOLUTION> <EDITOR>
@@ -1261,31 +1288,36 @@ Arguments:
 Options:
       --solution <SOLUTION>            An exported .sln or .slnx using --launch, relative to the workspace or absolute
       --profile <PROFILE>              Use a profile present in the solution. Defaults to its saved or workspace default profile
-      --offline                        Use Conan's local cache
-      --build-missing                  Let Conan build missing package binaries
+      --offline                        Disable Conan remotes. Local builds still require sources and tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --executable <EXECUTABLE>        Select the IDE executable explicitly, relative to the workspace or absolute
 ```
 
 #### `ide refresh`
 
-Regenerate the exported solution using its saved request
+Update Almond records of an existing .sln, preserving IDE sections. Reuse the saved dependency policy without building project targets. Use ide generate to create a solution
 
 ```text
 Usage: almond ide refresh [OPTIONS]
 
 Options:
       --request <REQUEST>              Select a saved request. Defaults to the most recently exported solution
+
+Example: almond ide refresh --request <id-from-export>
 ```
 
 #### `ide watch`
 
-Refresh a saved solution when workspace files change
+Watch inputs and update Almond records of an existing .sln, preserving IDE sections. Reuse saved dependency policy without building project targets. Create it with ide generate
 
 ```text
 Usage: almond ide watch [OPTIONS]
 
 Options:
       --request <REQUEST>              Select a saved request. Defaults to the most recently exported solution
+
+Example: almond ide watch --request <id-from-export>
 ```
 
 ### test
@@ -1316,8 +1348,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1340,8 +1373,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1364,8 +1398,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1382,15 +1417,16 @@ Arguments:
   [ARG]...  Backend arguments, or application arguments for run, after --
 
 Options:
-      --instrument-package <NAME>      Apply the instrumentation to this Conan host package. Repeat to select more packages
       --kind <KIND>                    [possible values: asan, ubsan, asan-ubsan]
+      --instrument-package <NAME>      Apply the instrumentation to this Conan host package. Repeat to select more packages
       --backend <BACKEND>              Select a backend enabled in the workspace [possible values: xmake, bazel]
       --option <NAME=VALUE>            Override a declared option for the selected configuration
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1422,12 +1458,12 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
-  -h, --help                           Print help
 ```
 
 #### `test coverage run`
@@ -1497,8 +1533,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1521,8 +1558,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute
@@ -1661,8 +1699,9 @@ Options:
       --profile <PROFILE>              Select a declared build profile
       --target <TARGET>                Select an exact target name
       --launch <LAUNCH>                Use a named launch from almond.lua with build run
-      --offline                        Use the local Conan cache
-      --build-missing                  Let Conan build missing packages
+      --offline                        Disable Conan remotes. Local builds still require sources and build tools
+      --build-missing                  Build missing Conan binaries (development default). Checks, listing and Clean stay strict
+      --no-build-missing               Require ready Conan binaries, overriding the development default or saved policy
       --build-editable                 Build registered editable Conan dependencies in dependency order
       --database <DATABASE>            Export the compilation database to this file when configuring
       --prefix <PREFIX>                Install into this prefix, relative to the workspace or absolute

@@ -1,5 +1,8 @@
+pub(crate) mod diagnostic;
+mod human;
 use crate::process;
 use clap::ValueEnum;
+use diagnostic::find;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -46,6 +49,7 @@ pub struct Output {
     timestamp: String,
     operation: &'static str,
     target: Option<String>,
+    ide_diagnostics: bool,
 }
 
 impl Output {
@@ -89,6 +93,10 @@ impl Output {
             format,
             color,
             operation: "cli",
+            ide_diagnostics: args
+                .iter()
+                .take_while(|a| *a != "--")
+                .any(|a| a == "--ide-diagnostics"),
             target,
             timestamp: format!(
                 "{}-{}",
@@ -120,6 +128,14 @@ impl Output {
     }
 
     pub fn success(&self, value: impl Serialize) -> io::Result<()> {
+        self.success_with_backend(value, None)
+    }
+
+    pub fn success_with_backend(
+        &self,
+        value: impl Serialize,
+        backend: Option<crate::model::Backend>,
+    ) -> io::Result<()> {
         match self.format {
             None => self.write_json(&value, true),
             Some(Format::Json | Format::Ndjson) => {
@@ -135,16 +151,7 @@ impl Output {
                     "OK"
                 };
                 writeln!(output, "{status}  {}", self.operation)?;
-                if let Some(object) = data.as_object() {
-                    for (field, value) in object.iter().filter(|(_, value)| !value.is_null()) {
-                        if let Some(text) = value.as_str() {
-                            writeln!(output, "  {field}: {text}")?;
-                        } else {
-                            writeln!(output, "  {field}: {value}")?;
-                        }
-                    }
-                }
-                Ok(())
+                human::summary(&mut output, self.operation, &data, backend)
             }
         }
     }
@@ -153,26 +160,33 @@ impl Output {
         &self,
         event: &'static str,
         result: &Value,
-        diagnostic: Option<&str>,
+        diagnostic: Option<&(dyn std::error::Error + 'static)>,
     ) -> io::Result<()> {
         match self.format {
             Some(Format::Ndjson) => self.event(
                 event,
                 if diagnostic.is_some() { "failed" } else { "ok" },
                 diagnostic.map(|_| "ALMOND-IDE-WATCH"),
-                diagnostic,
+                diagnostic.map(ToString::to_string).as_deref(),
                 Some(result),
             ),
             Some(Format::Json) => Ok(()),
             _ => {
                 let mut stderr = io::stderr().lock();
                 if let Some(message) = diagnostic {
-                    writeln!(stderr, "IDE refresh failed: {message}")
+                    writeln!(
+                        stderr,
+                        "error[ALMOND-IDE-WATCH] ide.watch: {}",
+                        diagnostic::headline(message)
+                    )?;
+                    diagnostic::explain(&mut stderr, message, false)?;
+                    writeln!(stderr, "Still watching for changes.")
                 } else {
                     writeln!(
                         stderr,
-                        "{}",
-                        result["message"].as_str().unwrap_or("IDE watch")
+                        "{}  {}",
+                        result["message"].as_str().unwrap_or("IDE watch"),
+                        result["solution"].as_str().unwrap_or_default()
                     )
                 }
             }
@@ -197,49 +211,7 @@ impl Output {
     }
 
     pub fn failure(&self, error: &(dyn std::error::Error + 'static)) -> io::Result<u8> {
-        let (status, code, exit, artifacts) = match error.downcast_ref::<process::Error>() {
-            Some(process::Error::Cancelled { logs, .. }) => (
-                "cancelled",
-                "ALMOND-PROCESS-CANCELLED",
-                130,
-                serde_json::json!({"logs": logs}),
-            ),
-            Some(process::Error::TimedOut { logs, .. }) => (
-                "timed-out",
-                "ALMOND-PROCESS-TIMEOUT",
-                124,
-                serde_json::json!({"logs": logs}),
-            ),
-            Some(process::Error::Failed {
-                exit_code,
-                stdout,
-                stderr,
-                ..
-            }) => (
-                "failed",
-                "ALMOND-PROCESS-EXIT",
-                1,
-                serde_json::json!({"exit_code": exit_code, "stdout": stdout, "stderr": stderr}),
-            ),
-            _ => match error.downcast_ref::<crate::managed::CheckError>() {
-                Some(error) => ("failed", "ALMOND-MANAGED-STALE", 1, error.report.clone()),
-                None if error.is::<crate::deps::review::Stale>() => (
-                    "failed",
-                    "ALMOND-DEPENDENCY-CANDIDATE-STALE",
-                    1,
-                    Value::Null,
-                ),
-                None => match error.downcast_ref::<crate::conan::LockedGraph>() {
-                    Some(error) => (
-                        "failed",
-                        "ALMOND-CONAN-LOCK-STALE",
-                        1,
-                        serde_json::json!({"stdout": error.stdout, "stderr": error.stderr}),
-                    ),
-                    None => ("failed", "ALMOND-OPERATION", 1, Value::Null),
-                },
-            },
-        };
+        let (status, code, exit, artifacts) = classify(error);
         if self.machine() {
             self.event(
                 "operation_finished",
@@ -256,7 +228,13 @@ impl Output {
                 } else {
                     "error"
                 };
-                writeln!(output, "{title}[{code}]: {error}")?;
+                writeln!(
+                    output,
+                    "{title}[{code}] {}: {}",
+                    self.operation,
+                    diagnostic::headline(error)
+                )?;
+                diagnostic::explain(&mut output, error, self.ide_diagnostics)?;
             } else {
                 writeln!(output, "{error}")?;
             }
@@ -314,6 +292,52 @@ impl Output {
             serde_json::to_writer(&mut output, value)?;
         }
         writeln!(output)
+    }
+}
+
+fn classify(error: &(dyn std::error::Error + 'static)) -> (&'static str, &'static str, u8, Value) {
+    match find::<process::Error>(error) {
+        Some(process::Error::Cancelled { logs, .. }) => (
+            "cancelled",
+            "ALMOND-PROCESS-CANCELLED",
+            130,
+            serde_json::json!({"logs": logs}),
+        ),
+        Some(process::Error::TimedOut { logs, .. }) => (
+            "timed-out",
+            "ALMOND-PROCESS-TIMEOUT",
+            124,
+            serde_json::json!({"logs": logs}),
+        ),
+        Some(process::Error::Failed {
+            exit_code,
+            stdout,
+            stderr,
+            ..
+        }) => (
+            "failed",
+            "ALMOND-PROCESS-EXIT",
+            1,
+            serde_json::json!({"exit_code": exit_code, "stdout": stdout, "stderr": stderr}),
+        ),
+        _ => match find::<crate::managed::CheckError>(error) {
+            Some(error) => ("failed", "ALMOND-MANAGED-STALE", 1, error.report.clone()),
+            None if find::<crate::deps::review::Stale>(error).is_some() => (
+                "failed",
+                "ALMOND-DEPENDENCY-CANDIDATE-STALE",
+                1,
+                Value::Null,
+            ),
+            None => match find::<crate::conan::LockedGraph>(error) {
+                Some(error) => (
+                    "failed",
+                    "ALMOND-CONAN-LOCK-STALE",
+                    1,
+                    serde_json::json!({"stdout": error.stdout, "stderr": error.stderr}),
+                ),
+                None => ("failed", "ALMOND-OPERATION", 1, Value::Null),
+            },
+        },
     }
 }
 

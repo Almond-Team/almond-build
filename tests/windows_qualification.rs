@@ -812,8 +812,14 @@ fn package_cell() {
             assert_eq!(packages.len(), 2);
             let missing = missing_packages(&graph);
             if !missing.is_empty() {
-                let mut probe =
-                    consumer.almond_command(&["build", "configure", "--profile", "q", "--offline"]);
+                let mut probe = consumer.almond_command(&[
+                    "build",
+                    "configure",
+                    "--profile",
+                    "q",
+                    "--offline",
+                    "--no-build-missing",
+                ]);
                 consumer.rejected("missing-install", &mut probe, "Missing binary");
             }
             write_json(
@@ -894,11 +900,26 @@ fn package_cell() {
                 assert_eq!(expected["packages"], json!(package_identities(&graph)));
                 workspace.almond(
                     &format!("run-{backend}"),
-                    &["build", "run", "--profile", "q", "--target", target],
+                    &[
+                        "build",
+                        "run",
+                        "--profile",
+                        "q",
+                        "--target",
+                        target,
+                        "--no-build-missing",
+                    ],
                 );
                 let solution = workspace.almond(
                     &format!("solution-{backend}"),
-                    &["ide", "generate", "visual-studio", "--profile", "q"],
+                    &[
+                        "ide",
+                        "generate",
+                        "visual-studio",
+                        "--profile",
+                        "q",
+                        "--no-build-missing",
+                    ],
                 );
                 let msbuild = configured_path("ALMOND_QUALIFICATION_MSBUILD");
                 workspace.run(
@@ -1041,6 +1062,7 @@ fn editable_consumers() {
         "--target",
         "almond_qual_consumer",
         "--offline",
+        "--no-build-missing",
     ]);
     one.rejected(
         "editable-unbuilt-debug",

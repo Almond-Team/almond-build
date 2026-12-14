@@ -566,7 +566,10 @@ fn run(cli: Cli, sink: &output::Output) -> Result<(), Box<dyn std::error::Error>
             options,
             Some((editor, executable)),
         )?)?),
-        Command::Ide { action } => Ok(sink.success(ide::execute(&root, &mut project, action)?)?),
+        Command::Ide { action } => {
+            let report = ide::execute(&root, &mut project, action)?;
+            Ok(sink.success_with_backend(report, Some(project.backend))?)
+        }
         Command::Inspect { action } => {
             Ok(sink.success(inspect::execute(&root, &mut project, action)?)?)
         }

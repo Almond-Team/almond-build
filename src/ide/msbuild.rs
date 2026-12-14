@@ -93,7 +93,7 @@ pub fn properties(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u
         ));
     }
     let mut command = format!(
-        "{environment}{} --workspace {}",
+        "{environment}{} --format human --workspace {}",
         quote("$(AlmondExecutablePath)")?,
         quote(path_text(export.root)?)?
     );
@@ -125,7 +125,16 @@ pub fn properties(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u
                 Some(request) => format!(
                     "{command} ide refresh --request {request} && echo Almond refreshed the solution files. If the project tree still shows old files, reopen the solution."
                 ),
-                None => format!("{command} build {operation} --ide-diagnostics {arguments}"),
+                None => {
+                    let policy = if operation == "clean" {
+                        ""
+                    } else if export.build_missing {
+                        " --build-missing"
+                    } else {
+                        " --no-build-missing"
+                    };
+                    format!("{command} build {operation} --ide-diagnostics {arguments}{policy}")
+                }
             };
             xml.text(property, &line)?;
         }

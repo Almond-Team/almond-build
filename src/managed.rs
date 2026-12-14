@@ -29,12 +29,11 @@ pub struct Options {
     /// Override a declared option for the generated configurations.
     #[arg(long = "option", value_name = "NAME=VALUE")]
     overrides: Vec<String>,
-    /// Use the local Conan package cache.
+    /// Disable Conan remotes. Local builds still require sources and tools.
     #[arg(long)]
     offline: bool,
-    /// Allow Conan to build unavailable package binaries.
-    #[arg(long)]
-    build_missing: bool,
+    #[command(flatten)]
+    packages: crate::conan::PackageBuild,
 }
 
 #[derive(Serialize)]
@@ -88,7 +87,7 @@ pub fn execute(root: &Path, mut project: ProjectSpec, options: Options) -> Resul
                 &cancellation,
             )?;
             let (graph, mut preparation, clang) =
-                conan.prepare(&project, name, options.build_missing)?;
+                conan.prepare(&project, name, options.packages.enabled())?;
             match project.backend {
                 Backend::Xmake => {
                     let xmake = Xmake::new(

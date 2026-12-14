@@ -16,6 +16,10 @@ struct Pending {
     stage: String,
     inventory: Inventory,
     changes: Vec<Change>,
+    #[serde(default)]
+    separate: BTreeMap<PathBuf, String>,
+    #[serde(default)]
+    guards: BTreeMap<PathBuf, Option<String>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -58,27 +62,110 @@ pub fn publish_with_baseline(
     outputs: BTreeMap<PathBuf, Vec<u8>>,
     reviewed: &BTreeMap<PathBuf, Option<String>>,
 ) -> Result<usize> {
+    publish_set(
+        root,
+        inventory_path,
+        outputs,
+        reviewed.clone(),
+        BTreeMap::new(),
+    )
+}
+
+pub fn recorded_hash(root: &Path, inventory: &Path, output: &Path) -> Result<Option<String>> {
+    Ok(read_inventory(inventory)?
+        .files
+        .remove(output.strip_prefix(root)?))
+}
+
+pub struct Database {
+    pub inventory: PathBuf,
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+}
+
+/// Include the database and latest pointer in the same journal, without
+/// transferring ownership from the standalone database command.
+pub fn publish_export(
+    root: &Path,
+    inventory: &Path,
+    outputs: BTreeMap<PathBuf, Vec<u8>>,
+    mut reviewed: BTreeMap<PathBuf, Option<String>>,
+    database: Option<Database>,
+    latest: &Path,
+    request: &str,
+) -> Result<usize> {
+    let mut separate = BTreeMap::from([(latest.to_owned(), request.as_bytes().to_vec())]);
+    if let Some(db) = database {
+        recover(root, &db.inventory)?;
+        let mut owner = read_inventory(&db.inventory)?;
+        let relative = db.path.strip_prefix(root)?.to_owned();
+        let before = current_hash(&db.path)?;
+        let after = hash(&db.bytes);
+        if before.is_some()
+            && before.as_ref() != Some(&after)
+            && before.as_ref() != owner.files.get(&relative)
+        {
+            return Err(format!("output contains unowned changes: {}", db.path.display()).into());
+        }
+        reviewed.insert(relative.clone(), before);
+        owner.files.insert(relative, after);
+        separate.insert(db.inventory, serde_json::to_vec_pretty(&owner)?);
+        if separate.insert(db.path, db.bytes).is_some() {
+            return Err("database path overlaps export metadata".into());
+        }
+    }
+    for path in separate.keys() {
+        if outputs.contains_key(path) || path == inventory {
+            return Err(format!("overlapping export paths: {}", path.display()).into());
+        }
+        reviewed
+            .entry(path.strip_prefix(root)?.to_owned())
+            .or_insert(current_hash(path)?);
+    }
+    publish_set(root, inventory, outputs, reviewed, separate)
+}
+
+fn publish_set(
+    root: &Path,
+    inventory_path: &Path,
+    outputs: BTreeMap<PathBuf, Vec<u8>>,
+    mut reviewed: BTreeMap<PathBuf, Option<String>>,
+    independent: BTreeMap<PathBuf, Vec<u8>>,
+) -> Result<usize> {
     recover(root, inventory_path)?;
     let journal = inventory_path.with_extension("pending.json");
     let mut inventory = read_inventory(inventory_path)?;
     let mut contents = Vec::new();
     let mut changes = Vec::new();
-    for (path, new) in &outputs {
+    let mut separate = BTreeMap::new();
+    for (path, new) in outputs.iter().chain(&independent) {
         let relative = path.strip_prefix(root)?;
         let destination = output_path(root, relative)?;
         let before = current_hash(&destination)?;
         let after = hash(new);
+        if let Some(expected) = reviewed.get(relative)
+            && expected != &before
+        {
+            return Err(format!(
+                "reviewed file changed: {}. Retry the operation.",
+                path.display()
+            )
+            .into());
+        }
         if before.as_ref() == Some(&after) {
             continue;
         }
-        if let Some(expected) = reviewed.get(relative) {
-            if expected != &before {
-                return Err(format!("reviewed file changed: {}", path.display()).into());
-            }
-        } else if before.is_some() && inventory.files.get(relative) != before.as_ref() {
+        if reviewed.remove(relative).is_none()
+            && before.is_some()
+            && inventory.files.get(relative) != before.as_ref()
+        {
             return Err(format!("output contains unowned changes: {}", path.display()).into());
         }
-        inventory.files.insert(relative.to_owned(), after);
+        if independent.contains_key(path) {
+            separate.insert(relative.to_owned(), after);
+        } else {
+            inventory.files.insert(relative.to_owned(), after);
+        }
         changes.push(Change {
             path: relative.to_owned(),
             before,
@@ -107,11 +194,11 @@ pub fn publish_with_baseline(
             .ok_or("invalid staging name")?
             .to_owned(),
         inventory,
+        separate,
+        guards: reviewed,
         changes,
     };
-    write_if_changed(&journal, &serde_json::to_vec(&pending)?)?;
-    let _retained_stage = stage.keep();
-    finish(root, inventory_path, &journal, pending)?;
+    finish(root, inventory_path, &journal, pending, Some(stage))?;
     Ok(count)
 }
 
@@ -123,6 +210,7 @@ pub fn recover(root: &Path, inventory_path: &Path) -> Result<()> {
             inventory_path,
             &journal,
             serde_json::from_slice(&bytes)?,
+            None,
         ),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.into()),
@@ -191,7 +279,13 @@ pub fn preflight(
     Ok(())
 }
 
-fn finish(root: &Path, inventory_path: &Path, journal: &Path, pending: Pending) -> Result<()> {
+fn finish(
+    root: &Path,
+    inventory_path: &Path,
+    journal: &Path,
+    pending: Pending,
+    fresh: Option<tempfile::TempDir>,
+) -> Result<()> {
     let valid_stage = pending
         .stage
         .strip_prefix("publish-")
@@ -209,19 +303,44 @@ fn finish(root: &Path, inventory_path: &Path, journal: &Path, pending: Pending) 
     {
         return Err("publication staging directory has moved".into());
     }
+    for (relative, expected) in &pending.guards {
+        let path = output_path(root, relative)?;
+        if &current_hash(&path)? != expected {
+            if fresh.is_some() {
+                return Err(format!(
+                    "{} changed during publication. Retry the operation.",
+                    path.display()
+                )
+                .into());
+            }
+            return Err(format!(
+                "reviewed file changed: {}. Restore the reviewed version and retry.",
+                path.display()
+            )
+            .into());
+        }
+    }
     let mut writes = Vec::new();
-    for (index, change) in pending.changes.into_iter().enumerate() {
+    for (index, change) in pending.changes.iter().enumerate() {
         let destination = output_path(root, &change.path)?;
         let after = pending
             .inventory
             .files
             .get(&change.path)
+            .or_else(|| pending.separate.get(&change.path))
             .ok_or("missing output digest")?;
         let current = current_hash(&destination)?;
         if current.as_ref() == Some(after) {
             continue;
         }
         if current != change.before {
+            if fresh.is_some() {
+                return Err(format!(
+                    "{} changed during publication. Retry the operation.",
+                    destination.display()
+                )
+                .into());
+            }
             return Err(format!(
                 "publication was interrupted and {} changed outside Almond",
                 destination.display()
@@ -233,6 +352,12 @@ fn finish(root: &Path, inventory_path: &Path, journal: &Path, pending: Pending) 
             return Err(format!("damaged staged output for {}", destination.display()).into());
         }
         writes.push((destination, staged));
+    }
+    // Until the last validation succeeds, a fresh stage can be discarded
+    // without leaving an unrecoverable journal for an editor's concurrent save.
+    if let Some(fresh) = fresh {
+        write_if_changed(journal, &serde_json::to_vec(&pending)?)?;
+        let _retained_stage = fresh.keep();
     }
     for (destination, staged) in writes {
         write_if_changed(&destination, &fs::read(staged)?)?;
@@ -318,11 +443,10 @@ mod tests {
         fs::write(stage.join("1"), b"new second")?;
         let pending = Pending {
             stage: "publish-exercise".into(),
+            separate: BTreeMap::from([("second".into(), hash(b"new second"))]),
+            guards: BTreeMap::new(),
             inventory: Inventory {
-                files: BTreeMap::from([
-                    ("first".into(), hash(b"new first")),
-                    ("second".into(), hash(b"new second")),
-                ]),
+                files: BTreeMap::from([("first".into(), hash(b"new first"))]),
             },
             changes: vec![
                 Change {

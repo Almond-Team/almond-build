@@ -57,7 +57,7 @@ pub(super) fn launches(
         let path = relative(&project.path, &export.directory)?.replace('\\', "/");
         let directory = path_text(export.root)?;
         let arguments = format!(
-            "--workspace {} ide refresh --request {request}",
+            "--format human --workspace {} ide refresh --request {request}",
             msbuild::argv(directory),
         );
         let environment = export
