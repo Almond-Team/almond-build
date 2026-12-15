@@ -64,6 +64,7 @@ pub struct VisualStudio {
     pub installation: PathBuf,
     pub driver: PathBuf,
     pub version: Option<String>,
+    toolset_directory: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -160,6 +161,11 @@ impl VisualStudio {
             (
                 "VSINSTALLDIR".into(),
                 Some(self.installation.join("").into_os_string()),
+            ),
+            // clang-cl otherwise treats VCINSTALLDIR as a legacy VC layout.
+            (
+                "VCTOOLSINSTALLDIR".into(),
+                Some(self.toolset_directory.join("").into_os_string()),
             ),
             ("VISUALSTUDIOVERSION".into(), version.map(Into::into)),
         ]);
@@ -309,10 +315,8 @@ fn validate_visual_studio(
     version: Option<String>,
     pins: &WindowsTools,
 ) -> Result<VisualStudio, Box<dyn std::error::Error>> {
-    let host = installation
-        .join("VC/Tools/MSVC")
-        .join(&pins.msvc_toolset)
-        .join("bin/Hostx64/x64");
+    let toolset_directory = installation.join("VC/Tools/MSVC").join(&pins.msvc_toolset);
+    let host = toolset_directory.join("bin/Hostx64/x64");
     let driver = host.join("cl.exe");
     let linker = host.join("link.exe");
     if !driver.is_file()
@@ -331,6 +335,7 @@ fn validate_visual_studio(
         installation,
         driver,
         version,
+        toolset_directory,
     })
 }
 
@@ -450,9 +455,17 @@ mod tests {
             .join("MSBuild/Current/Bin/amd64/MSBuild.exe");
         write(&old_path)?;
         let studio = select_visual_studio(vec![older, updating, installed], &pins)?;
-        let mut environment = BTreeMap::new();
+        let variable = OsString::from("VCTOOLSINSTALLDIR");
+        let mut environment = BTreeMap::from([(variable.clone(), Some("old-toolset".into()))]);
         studio.xmake_environment(&mut environment);
-        for variable in ["VCINSTALLDIR", "VSINSTALLDIR"] {
+        let selected = Path::new(environment[&variable].as_ref().unwrap());
+        assert_eq!(
+            selected,
+            root.join("VS")
+                .join("VC/Tools/MSVC")
+                .join(&pins.msvc_toolset)
+        );
+        for variable in ["VCINSTALLDIR", "VSINSTALLDIR", "VCTOOLSINSTALLDIR"] {
             let value = environment[OsStr::new(variable)].as_ref().unwrap();
             assert!(value.to_string_lossy().ends_with(std::path::MAIN_SEPARATOR));
         }
