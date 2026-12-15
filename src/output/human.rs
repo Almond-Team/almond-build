@@ -14,6 +14,9 @@ pub(super) fn summary(
     match operation {
         "ide.generate" | "ide.open" | "ide.refresh" => {
             writeln!(out, "  Solution  {}", text(data, "solution"))?;
+            if let Some(path) = data["msbuild"].as_str() {
+                writeln!(out, "  MSBuild   {path}")?;
+            }
             let profiles = data["profiles"].as_object().map_or(0, |map| map.len());
             let targets = data["selected_targets"].as_array().map_or(0, Vec::len);
             let backend = match backend {

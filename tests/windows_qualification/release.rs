@@ -345,6 +345,7 @@ fn managed_xmake() {
             .join(".run")
             .is_dir()
     );
+    verify_rider_refresh(&workspace, &rider);
     let request = solution["request"].as_str().unwrap();
     let added = workspace.root.join("src/new.cpp");
     let renamed = workspace.root.join("src/renamed.cpp");
@@ -394,6 +395,90 @@ fn managed_xmake() {
     fs::write(owner, original).unwrap();
     assert_eq!(fs::read(lock).unwrap(), locked);
     workspace.save(&json!({"compiler":setup["profile"]["compiler"], "profiles":profiles, "solutions":solutions, "rider":rider}));
+}
+
+fn verify_rider_refresh(workspace: &Workspace, rider: &Value) {
+    let path = Path::new(rider["solution"].as_str().unwrap());
+    let original = fs::read_to_string(path).unwrap();
+    let eol = if original.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let section = [
+        "\tGlobalSection(RiderSharedRunConfigurations) = postSolution",
+        "\t\tFile = .run\\Personal Debug.run.xml",
+        "\t\tFile = .run\\Personal Release.run.xml",
+        "\tEndGlobalSection",
+        "",
+    ]
+    .join(eol);
+    for (name, config) in [("Personal Debug", "debug"), ("Personal Release", "release")] {
+        let file = path
+            .parent()
+            .unwrap()
+            .join(".run")
+            .join(format!("{name}.run.xml"));
+        let content = format!(
+            "<component name=\"ProjectRunConfigurationManager\"><configuration name=\"{name}\" type=\"CMakeRunConfiguration\" CONFIG_NAME=\"{config}\" /></component>\n"
+        );
+        fs::write(file, content).unwrap();
+    }
+    let app = original
+        .lines()
+        .find(|line| line.starts_with("Project(") && line.contains("\"app\","))
+        .unwrap();
+    fs::write(
+        path,
+        original.replacen(
+            &format!("EndGlobal{eol}"),
+            &format!("{section}EndGlobal{eol}"),
+            1,
+        ),
+    )
+    .unwrap();
+    let manifest = workspace.root.join("almond.lua");
+    let source = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        workspace.root.join("refresh-note.txt"),
+        "added by the qualification fixture\n",
+    )
+    .unwrap();
+    fs::write(
+        &manifest,
+        source.replace(
+            "solutionitems { \"config & notes/custom.lua\" }",
+            "solutionitems { \"config & notes/custom.lua\", \"refresh-note.txt\" }",
+        ),
+    )
+    .unwrap();
+
+    let refreshed = workspace.almond("rider-refresh", &["ide", "refresh"]);
+    assert_eq!(refreshed["request"], rider["request"]);
+    assert_eq!(refreshed["solution"], rider["solution"]);
+    assert_eq!(refreshed["msbuild"], rider["msbuild"]);
+    assert!(Path::new(refreshed["msbuild"].as_str().unwrap()).is_file());
+    assert!(refreshed["changed_outputs"].as_u64().unwrap() > 0);
+    let merged = fs::read_to_string(path).unwrap();
+    assert!(merged.contains("refresh-note.txt"));
+    assert!(merged.contains(&section));
+    assert!(merged.lines().any(|line| line == app));
+    let modified = fs::metadata(path).unwrap().modified().unwrap();
+    let repeated = workspace.almond("rider-refresh-unchanged", &["ide", "refresh"]);
+    assert_eq!(repeated["changed_outputs"], 0);
+    assert_eq!(repeated["cache"], "inputs-match");
+    assert_eq!(fs::read(path).unwrap(), merged.as_bytes());
+    assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), modified);
+    for (name, config) in [("Personal Debug", "debug"), ("Personal Release", "release")] {
+        let file = path
+            .parent()
+            .unwrap()
+            .join(".run")
+            .join(format!("{name}.run.xml"));
+        let content = fs::read_to_string(file).unwrap();
+        assert!(content.contains(&format!("CONFIG_NAME=\"{config}\"")));
+    }
+    fs::write(manifest, source).unwrap();
 }
 
 #[test]

@@ -179,6 +179,8 @@ pub struct Report {
     selected_targets: BTreeSet<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     compilation_database: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    msbuild: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -512,7 +514,18 @@ fn generate(
     let selector = select::Selection::parse(&options.targets, options.target_query.as_deref())?;
     let response_path = requests.join(format!("{request}.receipt.json"));
     let cache_started = Instant::now();
-    let input_key = cache::key(root, project, &options, &profiles)?;
+    let visual_studio = cfg!(windows)
+        .then(|| crate::toolchain::visual_studio(root, &project.settings, cancellation))
+        .transpose()?;
+    let msbuild = visual_studio
+        .as_ref()
+        .map(crate::toolchain::VisualStudio::require_msbuild)
+        .transpose()?;
+    let toolchain = visual_studio
+        .as_ref()
+        .map(|studio| studio.fingerprint(msbuild.as_deref()))
+        .transpose()?;
+    let input_key = cache::key(root, project, &options, &profiles, toolchain.as_deref())?;
     let pending_key = if input_key.is_none() && !project.native {
         Some(watch::fingerprint(root, project, &options, false)?)
     } else {
@@ -708,6 +721,7 @@ fn generate(
                 clang.as_ref(),
                 &project.settings,
                 cancellation,
+                visual_studio.as_ref(),
             )?;
             xmake
                 .prepare(project, &resolved, &graph, &mut preparation, Vec::new())
@@ -992,6 +1006,15 @@ fn generate(
         );
     }
     let compilation_database = database.as_ref().map(|db| db.path.clone());
+    if let Some(studio) = &visual_studio {
+        let current_msbuild = studio.require_msbuild()?;
+        if Some(studio.fingerprint(Some(&current_msbuild))?) != toolchain {
+            return Err(
+                "the Visual Studio toolchain changed during IDE export. Retry the operation."
+                    .into(),
+            );
+        }
+    }
     let changed_outputs = storage::publish_export(
         root, &inventory, outputs, reviewed, database, &latest, &request,
     )?;
@@ -1008,6 +1031,7 @@ fn generate(
             .collect(),
         selected_targets,
         compilation_database,
+        msbuild,
         cache: if project.native {
             "native-metadata"
         } else {
@@ -1025,7 +1049,13 @@ fn generate(
         active.backend = project.backend;
         active.settings.cli = project.settings.cli.clone();
         active.cli_options = project.cli_options.clone();
-        if let Some(key) = cache::key(root, &active, &options, &model.profiles)? {
+        if let Some(key) = cache::key(
+            root,
+            &active,
+            &options,
+            &model.profiles,
+            toolchain.as_deref(),
+        )? {
             let unchanged = match &input_key {
                 Some(decided) => decided == &key,
                 None => pending_key == Some(watch::fingerprint(root, &active, &options, false)?),

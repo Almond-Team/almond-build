@@ -409,6 +409,7 @@ fn execute_profile<'a>(
         clang.as_ref(),
         &project.settings,
         &cancellation,
+        None,
     )?;
     xmake.ide_diagnostics = options.ide_diagnostics;
     let conan_ms = start.elapsed().as_millis();

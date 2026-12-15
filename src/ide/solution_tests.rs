@@ -209,6 +209,7 @@ fn legacy_request_with_changed_model_is_bound_to_the_export() -> Result<()> {
             project_files: BTreeMap::new(),
             selected_targets: BTreeSet::new(),
             compilation_database: None,
+            msbuild: None,
         };
         cache::save(
             &receipt,

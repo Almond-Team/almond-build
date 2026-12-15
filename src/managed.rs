@@ -97,6 +97,7 @@ pub fn execute(root: &Path, mut project: ProjectSpec, options: Options) -> Resul
                         clang.as_ref(),
                         &project.settings,
                         &cancellation,
+                        None,
                     )?;
                     xmake.prepare(&project, &resolved, &graph, &mut preparation, Vec::new())?;
                 }

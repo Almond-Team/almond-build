@@ -54,8 +54,8 @@ foreach ($backend in $Backends) {
     $tools[$backend] = $prepared.tools.$backend
     $tools.conan = $prepared.tools.conan
 }
-$msbuild = Join-Path $windows.visual_studio 'MSBuild/Current/Bin/amd64/MSBuild.exe'
-if (!(Test-Path -LiteralPath $msbuild -PathType Leaf)) { throw "MSBuild is missing from $($windows.visual_studio)." }
+$msbuild = $windows.msbuild
+if (!$msbuild -or !(Test-Path -LiteralPath $msbuild -PathType Leaf)) { throw "Almond did not report MSBuild from $($windows.visual_studio)." }
 
 @{ workspace = $root; profile = $profile; windows = $windows; tools = $tools; msbuild = $msbuild } |
     ConvertTo-Json -Depth 10

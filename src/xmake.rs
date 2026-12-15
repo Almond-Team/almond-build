@@ -6,7 +6,7 @@ use crate::model::{
 use crate::process::{self, Cancellation, CommandOutput, CommandSpec};
 use crate::settings::{Settings, Tool};
 use crate::storage::{self, write_if_changed};
-use crate::toolchain::Clang;
+use crate::toolchain::{self, Clang, VisualStudio};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
@@ -26,6 +26,7 @@ pub struct Xmake<'a> {
     clang: Option<&'a Clang>,
     environment: BTreeMap<OsString, Option<OsString>>,
     configured: crate::settings::Xmake,
+    toolchain: Option<String>,
 }
 
 struct Native {
@@ -71,11 +72,22 @@ impl<'a> Xmake<'a> {
         clang: Option<&'a Clang>,
         settings: &Settings,
         cancellation: &'a Cancellation,
+        visual_studio: Option<&VisualStudio>,
     ) -> Result<Self> {
         let mut environment = metadata
             .map(|directory| process::conan_environment(directory, cancellation))
             .transpose()?
             .unwrap_or_default();
+        let detected = (cfg!(windows) && visual_studio.is_none())
+            .then(|| toolchain::visual_studio(root, settings, cancellation))
+            .transpose()?;
+        let toolchain = visual_studio
+            .or(detected.as_ref())
+            .map(|studio| {
+                studio.xmake_environment(&mut environment);
+                studio.fingerprint(studio.msbuild().as_deref())
+            })
+            .transpose()?;
         if let Some(clang) = clang {
             // Xmake probes the driver by name even when --cc specifies its full path.
             clang.add_to_path(&mut environment)?;
@@ -104,6 +116,7 @@ impl<'a> Xmake<'a> {
             clang,
             environment,
             configured: settings.xmake(),
+            toolchain,
         })
     }
 
@@ -115,6 +128,13 @@ impl<'a> Xmake<'a> {
         conan: &mut PreparedConan,
         configure_arguments: Vec<OsString>,
     ) -> Result<CommandOutput> {
+        let config_receipt = self.stage.join("xmake-config-receipt.json");
+        let receipt = fs::read(&config_receipt)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<ConfigReceipt>(&bytes).ok());
+        let new_toolchain = self.toolchain.is_some()
+            && self.toolchain.as_deref()
+                != receipt.as_ref().and_then(|row| row.toolchain.as_deref());
         if let Some(native) = &self.native {
             let pins = &native.toolchain;
             let builddir = self.build_directory();
@@ -133,15 +153,15 @@ impl<'a> Xmake<'a> {
                 equals_path("--almond_conan_dir", &native.directory),
             ];
             args.extend(configure_arguments);
-            return self.run("f", args, "xmake-native-configure-");
+            return self.configure(args, "xmake-native-configure-", None, new_toolchain);
         }
         let script = render(self.root, self.stage, project, resolved, graph)?;
         let script_path = self.stage.join("xmake.lua");
         let inventory = self.stage.join("managed-inventory.json");
         let input_key = managed::input_key(self.root, project, resolved, &self.tool)?;
-        let config_receipt = self.stage.join("xmake-config-receipt.json");
         let default_args = configure_arguments.is_empty();
-        let cached = if conan.reused
+        if !new_toolchain
+            && conan.reused
             && default_args
             && fs::read(&script_path).is_ok_and(|bytes| bytes == script.as_bytes())
             && fs::read_to_string(managed::stamp(self.stage)).is_ok_and(|value| value == input_key)
@@ -149,15 +169,9 @@ impl<'a> Xmake<'a> {
                 .stage
                 .join("xmake-config/.xmake/windows/x64/xmake.conf")
                 .is_file()
+            && let Some(receipt) =
+                receipt.filter(|row| row.key.as_deref() == Some(input_key.as_str()))
         {
-            fs::read(&config_receipt)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<ConfigReceipt>(&bytes).ok())
-                .filter(|receipt| receipt.key.as_deref() == Some(input_key.as_str()))
-        } else {
-            None
-        };
-        if let Some(receipt) = cached {
             return Ok(receipt.output);
         }
         let builddir = artifacts(self.root, self.stage, &project.settings);
@@ -222,12 +236,34 @@ impl<'a> Xmake<'a> {
             }
         }
         storage::publish(self.root, &inventory, files)?;
-        let output = self.run("f", args, "xmake-configure-")?;
+        self.configure(
+            args,
+            "xmake-configure-",
+            default_args.then_some(input_key),
+            new_toolchain,
+        )
+    }
+
+    fn configure(
+        &self,
+        mut args: Vec<OsString>,
+        label: &str,
+        key: Option<String>,
+        new_toolchain: bool,
+    ) -> Result<CommandOutput> {
+        if new_toolchain {
+            args.insert(0, "-c".into());
+        }
+        let output = self.run("f", args, label)?;
         let receipt = ConfigReceipt {
-            key: default_args.then_some(input_key),
+            key,
+            toolchain: self.toolchain.clone(),
             output,
         };
-        write_if_changed(&config_receipt, &serde_json::to_vec(&receipt)?)?;
+        write_if_changed(
+            &self.stage.join("xmake-config-receipt.json"),
+            &serde_json::to_vec(&receipt)?,
+        )?;
         Ok(receipt.output)
     }
 
@@ -370,12 +406,13 @@ impl<'a> Xmake<'a> {
             environment.insert("XMAKE_IN_VSTUDIO".into(), Some("1".into()));
             environment.insert("XMAKE_COLORTERM".into(), Some("nocolor".into()));
         }
+        let mut global = self.root.join("build/xmake-global");
+        if let Some(key) = &self.toolchain {
+            global.push(key);
+        }
         environment.extend([
             ("XMAKE_CONFIGDIR".into(), Some(config.into_os_string())),
-            (
-                "XMAKE_GLOBALDIR".into(),
-                Some(self.root.join("build/xmake-global").into_os_string()),
-            ),
+            ("XMAKE_GLOBALDIR".into(), Some(global.into_os_string())),
         ]);
         if self.native.is_none() {
             environment.insert(
@@ -405,6 +442,8 @@ impl<'a> Xmake<'a> {
 #[derive(Deserialize, Serialize)]
 struct ConfigReceipt {
     key: Option<String>,
+    #[serde(default)]
+    toolchain: Option<String>,
     output: CommandOutput,
 }
 

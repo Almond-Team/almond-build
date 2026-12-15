@@ -87,8 +87,10 @@ pub fn execute(start: &Path, tools: ToolPaths, command: Command) -> Result<Value
     let cancellation = doctor.then(Cancellation::from_console).transpose()?;
     let active = if let Some(cancellation) = &cancellation {
         let active = crate::toolchain::activate(root, settings, profile, cancellation)?;
+        let msbuild = active.msvc.require_msbuild()?;
         Some(
-            json!({"msvc": active.msvc.driver, "visual_studio": active.msvc.installation, "sdk": active.sdk,
+            json!({"msvc": active.msvc.driver, "visual_studio": active.msvc.installation,
+                "visual_studio_version": active.msvc.version, "msbuild": msbuild, "sdk": active.sdk,
                 "clang_cl": active.clang.map(|clang| clang.driver), "environment_keys": active.environment.keys().filter_map(|name| name.to_str()).collect::<Vec<_>>() }),
         )
     } else {

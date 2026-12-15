@@ -405,6 +405,7 @@ fn graph(
                 clang.as_ref(),
                 &project.settings,
                 &cancellation,
+                None,
             )?;
             xmake.prepare(&project, &settings, &resolved, &mut conan, Vec::new())?;
             if project.native {

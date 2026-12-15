@@ -250,6 +250,7 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
                     clang.as_ref(),
                     &project.settings,
                     &cancellation,
+                    None,
                 )?;
                 xmake.prepare(project, &resolved, &graph, &mut prepared, Vec::new())?;
                 for (id, component) in &spec.components {
