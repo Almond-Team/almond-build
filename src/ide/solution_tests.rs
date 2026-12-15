@@ -1,8 +1,83 @@
 use super::*;
 use crate::storage;
+use clap::Parser;
 
 const ORIGINAL: &str = "Microsoft Visual Studio Solution File, Format Version 12.00\nGlobal\n\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n\t\tdebug|x64 = debug|x64\n\tEndGlobalSection\nEndGlobal\n";
 const RIDER: &str = "\tGlobalSection(RiderSharedRunConfigurations) = postSolution\n\t\tFile = .run\\first.run.xml\n\t\tFile = .run\\second.run.xml\n\tEndGlobalSection\n\tGlobalSection(OtherIDE) = postSolution\n\t\tNote = λ\n\tEndGlobalSection\n";
+
+#[test]
+fn msbuild_mode_flags_are_exclusive() -> Result<()> {
+    for action in ["generate", "open", "refresh"] {
+        let mut args = vec!["almond", "ide", action];
+        if action != "refresh" {
+            args.push("rider");
+        }
+        for (flag, mode) in [
+            ("--builtin-msbuild", MsbuildMode::Builtin),
+            ("--native-msbuild", MsbuildMode::Native),
+        ] {
+            let cli = crate::Cli::try_parse_from(args.iter().copied().chain([flag]))?;
+            let crate::Command::Ide { action } = cli.command else {
+                panic!("expected an IDE command");
+            };
+            let flags = match action {
+                Command::Generate(options) | Command::Open { options, .. } => options.msbuild_flags,
+                Command::Refresh { msbuild_flags, .. } => msbuild_flags,
+                _ => panic!("unexpected IDE command"),
+            };
+            assert_eq!(flags.mode(), Some(mode));
+        }
+        let conflict = crate::Cli::try_parse_from(
+            args.into_iter()
+                .chain(["--builtin-msbuild", "--native-msbuild"]),
+        )
+        .err()
+        .expect("conflicting MSBuild modes");
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+    Ok(())
+}
+
+#[test]
+fn msbuild_mode_defaults_and_saved_overrides() -> Result<()> {
+    for (editor, default, saved_mode, override_flag) in [
+        ("rider", MsbuildMode::Builtin, "native", "--builtin-msbuild"),
+        (
+            "visual-studio",
+            MsbuildMode::Native,
+            "builtin",
+            "--native-msbuild",
+        ),
+    ] {
+        let cli = crate::Cli::try_parse_from(["almond", "ide", "generate", editor])?;
+        let crate::Command::Ide {
+            action: Command::Generate(options),
+        } = cli.command
+        else {
+            panic!("expected IDE generate");
+        };
+        assert_eq!(options.effective_msbuild_mode(), default);
+
+        let mut request = serde_json::json!({"ide": editor, "offline": false});
+        let old: Generate = serde_json::from_value(request.clone())?;
+        assert_eq!(old.msbuild_mode, None);
+        assert_eq!(old.effective_msbuild_mode(), default);
+
+        request["msbuild_mode"] = saved_mode.into();
+        let mut saved: Generate = serde_json::from_value(request)?;
+        assert_ne!(saved.effective_msbuild_mode(), default);
+        let cli = crate::Cli::try_parse_from(["almond", "ide", "refresh", override_flag])?;
+        let crate::Command::Ide {
+            action: Command::Refresh { msbuild_flags, .. },
+        } = cli.command
+        else {
+            panic!("expected IDE refresh");
+        };
+        saved.msbuild_flags = msbuild_flags;
+        assert_eq!(saved.effective_msbuild_mode(), default);
+    }
+    Ok(())
+}
 
 #[test]
 fn refresh_preserves_rider_bytes_and_timestamp() -> Result<()> {
@@ -210,6 +285,8 @@ fn legacy_request_with_changed_model_is_bound_to_the_export() -> Result<()> {
             selected_targets: BTreeSet::new(),
             compilation_database: None,
             msbuild: None,
+            msbuild_mode: MsbuildMode::Native,
+            vc_targets_path: None,
         };
         cache::save(
             &receipt,

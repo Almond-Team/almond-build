@@ -66,6 +66,8 @@ pub enum Command {
         /// Select a saved request. Defaults to the most recently exported solution.
         #[arg(long)]
         request: Option<String>,
+        #[command(flatten)]
+        msbuild_flags: MsbuildFlags,
     },
     /// Watch inputs and update Almond records of an existing .sln, preserving IDE sections.
     /// Reuse saved dependency policy without building project targets. Create it with ide generate.
@@ -114,6 +116,12 @@ pub struct Generate {
     /// Select the format. Defaults to slnx for Visual Studio and sln for Rider.
     #[arg(long)]
     solution_format: Option<Format>,
+    #[command(flatten)]
+    #[serde(skip)]
+    msbuild_flags: MsbuildFlags,
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    msbuild_mode: Option<MsbuildMode>,
     /// Disable Conan remotes. Local builds still require sources and tools.
     #[arg(long)]
     pub(crate) offline: bool,
@@ -140,6 +148,48 @@ pub struct Generate {
     #[arg(skip)]
     #[serde(default)]
     cli_tools: Box<ToolPaths>,
+}
+
+impl Generate {
+    fn effective_msbuild_mode(&self) -> MsbuildMode {
+        self.msbuild_flags
+            .mode()
+            .or(self.msbuild_mode)
+            .unwrap_or(match self.ide {
+                Editor::Rider => MsbuildMode::Builtin,
+                Editor::VisualStudio => MsbuildMode::Native,
+            })
+    }
+}
+
+#[derive(Args, Clone, Default)]
+#[group(skip)]
+pub struct MsbuildFlags {
+    /// Add fallback C++ imports for Rider's bundled MSBuild. Default for new Rider exports.
+    #[arg(long, conflicts_with = "native_msbuild")]
+    builtin_msbuild: bool,
+    /// Let the IDE's MSBuild resolve C++ imports. Default for new Visual Studio exports.
+    #[arg(long)]
+    native_msbuild: bool,
+}
+
+impl MsbuildFlags {
+    fn mode(&self) -> Option<MsbuildMode> {
+        if self.builtin_msbuild {
+            Some(MsbuildMode::Builtin)
+        } else if self.native_msbuild {
+            Some(MsbuildMode::Native)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum MsbuildMode {
+    Builtin,
+    Native,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, ValueEnum)]
@@ -181,6 +231,9 @@ pub struct Report {
     compilation_database: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     msbuild: Option<PathBuf>,
+    msbuild_mode: MsbuildMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vc_targets_path: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -206,6 +259,7 @@ struct Export<'a> {
     build_missing: bool,
     tools: BTreeMap<&'static str, PathBuf>,
     cli_tools: &'a ToolPaths,
+    vc_targets_path: Option<&'a Path>,
     launch: Option<&'a Launch>,
     runtime_directories: BTreeMap<&'a str, Vec<PathBuf>>,
 }
@@ -246,13 +300,7 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
     } = command
     {
         let editor = options.ide;
-        let result = generate(
-            root,
-            project,
-            Command::Generate(options),
-            &cancellation,
-            false,
-        )?;
+        let result = generate(root, project, Command::Generate(options), &cancellation)?;
         let program = editor_path(
             root,
             &project.settings,
@@ -274,7 +322,7 @@ pub fn execute(root: &Path, project: &mut ProjectSpec, command: Command) -> Resu
             .spawn()?;
         Ok(result)
     } else {
-        generate(root, project, command, &cancellation, false)
+        generate(root, project, command, &cancellation)
     }
 }
 
@@ -389,23 +437,29 @@ pub fn run(
     Ok(serde_json::json!({"solution": solution, "launch": result}))
 }
 
-fn saved_request(root: &Path, request: Option<String>) -> Result<Generate> {
-    let requests = root.join("build/rider/almond/requests");
-    let latest = requests.join("latest");
+fn saved_request_id(root: &Path, request: Option<String>) -> Result<String> {
     let id = match request {
         Some(id) => id,
-        None => read_saved(root, &latest).map_err(|error| {
-            format!(
-                "there is no saved solution request at {}: {error}",
-                latest.display()
-            )
-        })?,
+        None => {
+            let latest = root.join("build/rider/almond/requests/latest");
+            read_saved(root, &latest).map_err(|error| {
+                format!(
+                    "there is no saved solution request at {}: {error}",
+                    latest.display()
+                )
+            })?
+        }
     };
     let id = id.trim();
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("invalid solution request identifier".into());
     }
-    let path = requests.join(format!("{id}.json"));
+    Ok(id.to_owned())
+}
+
+fn saved_request(root: &Path, request: Option<String>) -> Result<Generate> {
+    let id = saved_request_id(root, request)?;
+    let path = root.join(format!("build/rider/almond/requests/{id}.json"));
     let text = read_saved(root, &path).map_err(|why| {
         crate::output::diagnostic::context(
             format!("read saved solution request {}", path.display()),
@@ -444,20 +498,28 @@ fn generate(
     project: &mut ProjectSpec,
     command: Command,
     cancellation: &Cancellation,
-    watching: bool,
 ) -> Result<Report> {
-    let updating = watching || matches!(command, Command::Refresh { .. });
+    let updating = matches!(command, Command::Refresh { .. });
     let _lock = build::workspace_lock(root, cancellation)?;
     recover_exports(root)?;
     let requests = workspace_directory(root, Path::new("build/rider/almond/requests"))?;
     let latest = requests.join("latest");
     let mut options = match command {
         Command::Generate(options) => options,
-        Command::Refresh { request } => saved_request(root, request)?,
+        Command::Refresh {
+            request,
+            msbuild_flags,
+        } => {
+            let mut saved = saved_request(root, request)?;
+            saved.msbuild_flags = msbuild_flags;
+            saved
+        }
         Command::Watch { .. } | Command::Open { .. } | Command::Run(_) | Command::Debug { .. } => {
             unreachable!("workspace operation runs before single exports")
         }
     };
+    let msbuild_mode = options.effective_msbuild_mode();
+    options.msbuild_mode = Some(msbuild_mode);
     if let Some(backend) = options.backend {
         if !project.backends.contains(&backend) {
             return Err("the requested backend is not enabled for this workspace".into());
@@ -521,11 +583,33 @@ fn generate(
         .as_ref()
         .map(crate::toolchain::VisualStudio::require_msbuild)
         .transpose()?;
+    let vc_targets = match (&visual_studio, &msbuild, msbuild_mode) {
+        (Some(studio), Some(executable), MsbuildMode::Builtin) => {
+            Some(msbuild::probe_vc_targets(root, executable, cancellation).map_err(|error| {
+                crate::output::diagnostic::context(
+                    format!(
+                        "C++ imports for Visual Studio at {}. Check Desktop development with C++ in Visual Studio Installer or select an installation with --vs-root",
+                        studio.installation.display()
+                    ),
+                    error,
+                )
+            })?)
+        }
+        _ => None,
+    };
+    let vc_fingerprint = vc_targets.as_ref().map(|targets| targets.fingerprint);
     let toolchain = visual_studio
         .as_ref()
         .map(|studio| studio.fingerprint(msbuild.as_deref()))
         .transpose()?;
-    let input_key = cache::key(root, project, &options, &profiles, toolchain.as_deref())?;
+    let input_key = cache::key(
+        root,
+        project,
+        &options,
+        &profiles,
+        toolchain.as_deref(),
+        vc_fingerprint,
+    )?;
     let pending_key = if input_key.is_none() && !project.native {
         Some(watch::fingerprint(root, project, &options, false)?)
     } else {
@@ -548,6 +632,9 @@ fn generate(
     // Retain existing project paths for legacy exports with the default policy.
     if !options.packages.enabled() {
         view.extend_from_slice(b"--no-build-missing");
+    }
+    if msbuild_mode == MsbuildMode::Builtin {
+        view.extend_from_slice(b"--builtin-msbuild");
     }
     let project_directory = generated
         .join("views")
@@ -960,6 +1047,9 @@ fn generate(
         build_missing: options.packages.enabled(),
         tools,
         cli_tools: &options.cli_tools,
+        vc_targets_path: vc_targets
+            .as_ref()
+            .map(|targets| targets.directory.as_path()),
         launch,
         runtime_directories,
     };
@@ -1015,6 +1105,9 @@ fn generate(
             );
         }
     }
+    if let Some(targets) = &vc_targets {
+        targets.verify_unchanged()?;
+    }
     let changed_outputs = storage::publish_export(
         root, &inventory, outputs, reviewed, database, &latest, &request,
     )?;
@@ -1032,6 +1125,8 @@ fn generate(
         selected_targets,
         compilation_database,
         msbuild,
+        msbuild_mode,
+        vc_targets_path: model.vc_targets_path.map(Path::to_owned),
         cache: if project.native {
             "native-metadata"
         } else {
@@ -1055,6 +1150,7 @@ fn generate(
             &options,
             &model.profiles,
             toolchain.as_deref(),
+            vc_fingerprint,
         )? {
             let unchanged = match &input_key {
                 Some(decided) => decided == &key,

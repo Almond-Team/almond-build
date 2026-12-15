@@ -3,10 +3,13 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const ARGUMENTS: &[&str] = &["two words", "", "-flag", "quote\"x", "✓"];
 const FIXTURES: &str = "tests/fixtures/windows-release";
+
+#[path = "release/rider_msbuild.rs"]
+mod rider_msbuild;
 
 fn workspace(fixture: &str) -> Workspace {
     Workspace::new(&format!("{FIXTURES}/{fixture}"))
@@ -398,6 +401,7 @@ fn managed_xmake() {
 }
 
 fn verify_rider_refresh(workspace: &Workspace, rider: &Value) {
+    assert_eq!(rider["msbuild_mode"], "builtin");
     let path = Path::new(rider["solution"].as_str().unwrap());
     let original = fs::read_to_string(path).unwrap();
     let eol = if original.contains("\r\n") {
@@ -413,6 +417,7 @@ fn verify_rider_refresh(workspace: &Workspace, rider: &Value) {
         "",
     ]
     .join(eol);
+    let mut settings = BTreeMap::new();
     for (name, config) in [("Personal Debug", "debug"), ("Personal Release", "release")] {
         let file = path
             .parent()
@@ -422,8 +427,13 @@ fn verify_rider_refresh(workspace: &Workspace, rider: &Value) {
         let content = format!(
             "<component name=\"ProjectRunConfigurationManager\"><configuration name=\"{name}\" type=\"CMakeRunConfiguration\" CONFIG_NAME=\"{config}\" /></component>\n"
         );
-        fs::write(file, content).unwrap();
+        fs::write(&file, &content).unwrap();
+        settings.insert(file, content.into_bytes());
     }
+    let user_settings = PathBuf::from(format!("{}.DotSettings.user", path.display()));
+    let user_settings_bytes = b"<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" />\n";
+    fs::write(&user_settings, user_settings_bytes).unwrap();
+    settings.insert(user_settings, user_settings_bytes.to_vec());
     let app = original
         .lines()
         .find(|line| line.starts_with("Project(") && line.contains("\"app\","))
@@ -469,15 +479,81 @@ fn verify_rider_refresh(workspace: &Workspace, rider: &Value) {
     assert_eq!(repeated["cache"], "inputs-match");
     assert_eq!(fs::read(path).unwrap(), merged.as_bytes());
     assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), modified);
-    for (name, config) in [("Personal Debug", "debug"), ("Personal Release", "release")] {
-        let file = path
-            .parent()
-            .unwrap()
-            .join(".run")
-            .join(format!("{name}.run.xml"));
-        let content = fs::read_to_string(file).unwrap();
-        assert!(content.contains(&format!("CONFIG_NAME=\"{config}\"")));
+
+    let request = rider["request"].as_str().unwrap();
+    let native = workspace.almond(
+        "rider-switch-native",
+        &["ide", "refresh", "--request", request, "--native-msbuild"],
+    );
+    assert_eq!(native["solution"], rider["solution"]);
+    assert_eq!(native["msbuild_mode"], "native");
+    assert_ne!(
+        native["project_files"]["app"],
+        rider["project_files"]["app"]
+    );
+    assert_eq!(
+        workspace.almond(
+            "rider-native-sticky",
+            &["ide", "refresh", "--request", request]
+        )["msbuild_mode"],
+        "native"
+    );
+    let native_solution = fs::read_to_string(path).unwrap();
+    let guid = app.rsplit_once(',').unwrap().1;
+    assert!(native_solution.lines().any(|line| {
+        line.starts_with("Project(") && line.contains("\"app\",") && line.ends_with(guid)
+    }));
+    assert!(native_solution.contains(&section));
+    for (file, before) in &settings {
+        assert_eq!(&fs::read(file).unwrap(), before);
     }
+
+    // Reproduce the request and its ownership receipt as written before MSBuild modes existed.
+    let relative_request = PathBuf::from(format!("build/rider/almond/requests/{request}.json"));
+    let saved_request = workspace.root.join(&relative_request);
+    let mut legacy = load_json(saved_request.clone());
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("msbuild_mode")
+        .unwrap();
+    let legacy_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::write(&saved_request, &legacy_bytes).unwrap();
+    let inventory_path = workspace
+        .root
+        .join("build/rider/xmake/almond/inventory.json");
+    let mut inventory = load_json(inventory_path.clone());
+    let (_, hash) = inventory["files"]
+        .as_object_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|(file, _)| Path::new(file) == relative_request)
+        .unwrap();
+    *hash = blake3::hash(&legacy_bytes).to_hex().as_str().into();
+    fs::write(
+        &inventory_path,
+        serde_json::to_vec_pretty(&inventory).unwrap(),
+    )
+    .unwrap();
+
+    let migrated = workspace.almond(
+        "rider-refresh-legacy",
+        &["ide", "refresh", "--request", request],
+    );
+    assert_eq!(migrated["msbuild_mode"], "builtin");
+    assert_eq!(migrated["project_files"], rider["project_files"]);
+    assert_eq!(load_json(saved_request)["msbuild_mode"], "builtin");
+    assert_eq!(fs::read(path).unwrap(), merged.as_bytes());
+    for (file, before) in settings {
+        assert_eq!(fs::read(file).unwrap(), before);
+    }
+    msbuild(
+        workspace,
+        "rider-refresh-project",
+        migrated["refresh_project"].as_str().unwrap(),
+        "Build",
+        "debug",
+    );
     fs::write(manifest, source).unwrap();
 }
 

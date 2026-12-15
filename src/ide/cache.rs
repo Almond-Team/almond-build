@@ -19,6 +19,7 @@ pub(super) fn key(
     options: &Generate,
     profiles: &[&str],
     toolchain: Option<&str>,
+    vc_targets: Option<blake3::Hash>,
 ) -> Result<Option<String>> {
     if project.native
         || !root.join("conan.lock").is_file()
@@ -33,6 +34,9 @@ pub(super) fn key(
     };
     add(&serde_json::to_vec(options)?);
     add(toolchain.unwrap_or_default().as_bytes());
+    if let Some(fingerprint) = vc_targets {
+        add(fingerprint.as_bytes());
+    }
     let executable = std::env::current_exe()?;
     add(executable.as_os_str().as_encoded_bytes());
     add(blake3::hash(&fs::read(&executable)?).as_bytes());

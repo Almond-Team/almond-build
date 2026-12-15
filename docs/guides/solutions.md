@@ -57,6 +57,21 @@ almond ide generate visual-studio --backend bazel --profile debug --targets //:a
 
 Команды проектов используют тот же CLI, профиль и подготовленные зависимости. Для launch с DLL объявите нужные runtime-каталоги в Lua. [Настройки решения и запуска](../reference/almond-lua.md#решение-и-запуск)
 
+## Совместимость MSBuild с Rider
+
+На Windows экспорт Rider по умолчанию добавляет в проекты запасной `VCTargetsPath`. Если MSBuild, выбранный в Rider, уже находит полный комплект C++-импортов, он использует свой каталог. Встроенный MSBuild Rider может загрузить решение с комплектом импортов из Visual Studio, которую обнаружил Almond. Установите в ней **Desktop development with C++**. При нескольких установках можно указать нужную через `--vs-root`. [Компоненты C++ в Visual Studio](https://learn.microsoft.com/en-us/cpp/build/vscpp-step-0-installation)
+
+Сводка экспорта показывает режим и запасной путь. При ошибке определения `VCTargetsPath` проверьте указанную установку, наличие `Microsoft.Cpp.Default.props`, `Microsoft.Cpp.props` и `Microsoft.Cpp.targets` и журналы пробы MSBuild. Последний успешный экспорт доступен для работы, пока вы исправляете установку.
+
+Первое успешное обновление старого запроса Rider включает режим совместимости, сохраняет его в запросе и обновляет ссылки Almond на сгенерированные проекты. Путь решения, GUID проектов и пользовательские записи Rider сохраняются. Для нового запроса Visual Studio действует нативный режим.
+
+```powershell
+almond ide refresh
+almond ide refresh --request $first.request --native-msbuild
+```
+
+Обновление без флага использует сохранённый режим. `--native-msbuild` оставляет разрешение C++-импортов выбранному в IDE экземпляру MSBuild, а `--builtin-msbuild` включает запасной путь. Флаги также доступны при генерации и открытии решения. Укажите `--request`, чтобы сменить режим только у выбранного решения. Поле `msbuild` в результате экспорта показывает найденный Almond исполняемый файл Visual Studio. [Флаги CLI](../reference/cli.md#ide-refresh)
+
 ## Диагностика и ограничения
 
 Экспорт подготавливает недостающие зависимости Conan для выбранных профилей без сборки целей проекта. Для короткого первого запуска можно выбрать `--profile debug`. Явный `--no-build-missing` сохраняет строгий режим для обновлений, Build и Rebuild. Если в этом режиме отсутствует `gtest/1.17.0` для `debug-tests`, выполните `almond deps sync --profile debug-tests --build-missing`. Для отдельного запуска можно переопределить сохранённый режим командой `almond ide run --solution demo.sln --build-missing`.

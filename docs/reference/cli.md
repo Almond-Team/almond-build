@@ -1197,6 +1197,10 @@ Options:
           Override local and project solution directories, relative to the workspace
       --solution-format <SOLUTION_FORMAT>
           Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
+      --builtin-msbuild
+          Add fallback C++ imports for Rider's bundled MSBuild. Default for new Rider exports
+      --native-msbuild
+          Let the IDE's MSBuild resolve C++ imports. Default for new Visual Studio exports
       --offline
           Disable Conan remotes. Local builds still require sources and tools
       --build-missing
@@ -1238,6 +1242,10 @@ Options:
           Override local and project solution directories, relative to the workspace
       --solution-format <SOLUTION_FORMAT>
           Select the format. Defaults to slnx for Visual Studio and sln for Rider [possible values: sln, slnx]
+      --builtin-msbuild
+          Add fallback C++ imports for Rider's bundled MSBuild. Default for new Rider exports
+      --native-msbuild
+          Let the IDE's MSBuild resolve C++ imports. Default for new Visual Studio exports
       --offline
           Disable Conan remotes. Local builds still require sources and tools
       --build-missing
@@ -1303,9 +1311,13 @@ Usage: almond ide refresh [OPTIONS]
 
 Options:
       --request <REQUEST>              Select a saved request. Defaults to the most recently exported solution
+      --builtin-msbuild                Add fallback C++ imports for Rider's bundled MSBuild. Default for new Rider exports
+      --native-msbuild                 Let the IDE's MSBuild resolve C++ imports. Default for new Visual Studio exports
 
 Example: almond ide refresh --request <id-from-export>
 ```
+
+Флаги режима MSBuild взаимоисключающие. Обновление без флага использует режим сохранённого запроса. [Руководство по решениям](../guides/solutions.md)
 
 #### `ide watch`
 

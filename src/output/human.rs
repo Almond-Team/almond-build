@@ -17,6 +17,12 @@ pub(super) fn summary(
             if let Some(path) = data["msbuild"].as_str() {
                 writeln!(out, "  MSBuild   {path}")?;
             }
+            if let Some(mode) = data["msbuild_mode"].as_str() {
+                writeln!(out, "  MSBuild mode  {mode}")?;
+            }
+            if let Some(path) = data["vc_targets_path"].as_str() {
+                writeln!(out, "  VCTargetsPath fallback  {path}")?;
+            }
             let profiles = data["profiles"].as_object().map_or(0, |map| map.len());
             let targets = data["selected_targets"].as_array().map_or(0, Vec::len);
             let backend = match backend {

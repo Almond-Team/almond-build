@@ -1,4 +1,4 @@
-use super::{Command, Generate, Report, Result, generate, saved_request};
+use super::{Command, Generate, Report, Result, generate, saved_request, saved_request_id};
 use crate::model::ProjectSpec;
 use crate::output::Output;
 use crate::process::Cancellation;
@@ -34,10 +34,12 @@ pub fn run(
     sink: &Output,
 ) -> Result<Value> {
     let cancellation = Cancellation::from_console()?;
-    let options = {
+    let (request, options) = {
         let _lock = crate::build::workspace_lock(root, &cancellation)?;
         super::recover_exports(root)?;
-        saved_request(root, request)?
+        let id = saved_request_id(root, request)?;
+        let options = saved_request(root, Some(id.clone()))?;
+        (id, options)
     };
     let tools = project.settings.cli.clone();
     let watcher = Watch::new(root)?;
@@ -45,9 +47,11 @@ pub fn run(
     let first = generate(
         root,
         &mut project,
-        Command::Generate(options.clone()),
+        Command::Refresh {
+            request: Some(request.clone()),
+            msbuild_flags: Default::default(),
+        },
         &cancellation,
-        true,
     )?;
     let mut active = State {
         inputs: initial,
@@ -76,7 +80,7 @@ pub fn run(
         if cancellation.requested() || !(change.relevant || change.rescan) {
             continue;
         }
-        match refresh(root, &tools, &options, &cancellation, &mut active) {
+        match refresh(root, &tools, &request, &cancellation, &mut active) {
             Ok(true) => sink.watch_notice("solution_updated", &json!({"message": "Solution refreshed. Reload it in the IDE if requested", "solution": active.latest.solution, "changed_outputs": active.latest.changed_outputs}), None)?,
             Ok(false) => {},
             Err(_) if cancellation.requested() => break,
@@ -103,13 +107,14 @@ struct State {
 fn refresh(
     root: &Path,
     tools: &ToolPaths,
-    options: &Generate,
+    request: &str,
     cancellation: &Cancellation,
     active: &mut State,
 ) -> Result<bool> {
     let mut project = crate::manifest::read(root)?;
     project.settings.cli = tools.clone();
-    let changed = fingerprint(root, &project, options, true)?;
+    let options = saved_request(root, Some(request.to_owned()))?;
+    let changed = fingerprint(root, &project, &options, true)?;
     if changed == active.inputs
         && (active
             .latest
@@ -123,9 +128,11 @@ fn refresh(
     let report = generate(
         root,
         &mut project,
-        Command::Generate(options.clone()),
+        Command::Refresh {
+            request: Some(request.to_owned()),
+            msbuild_flags: Default::default(),
+        },
         cancellation,
-        true,
     )?;
     active.inputs = changed;
     let published = report.changed_outputs != 0;

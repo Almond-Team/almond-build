@@ -1,12 +1,116 @@
 use super::{Export, ItemKind, Projection, Result, identifier, path_text, relative};
+use crate::process::{Cancellation, CommandSpec};
+use crate::storage::workspace_directory;
 use quick_xml::{
     Writer,
     events::{BytesEnd, BytesStart, BytesText, Event},
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 const MSBUILD: &str = "http://schemas.microsoft.com/developer/msbuild/2003";
+const CPP_IMPORTS: [&str; 3] = [
+    "Microsoft.Cpp.Default.props",
+    "Microsoft.Cpp.props",
+    "Microsoft.Cpp.targets",
+];
+
+pub(super) struct VcTargets {
+    pub directory: PathBuf,
+    pub fingerprint: blake3::Hash,
+}
+
+impl VcTargets {
+    pub fn verify_unchanged(&self) -> Result<()> {
+        if self.fingerprint != fingerprint(&self.directory)? {
+            return Err(format!(
+                "the C++ imports in {} changed during IDE export. Retry the operation",
+                self.directory.display()
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn probe_vc_targets(
+    root: &Path,
+    executable: &Path,
+    cancellation: &Cancellation,
+) -> Result<VcTargets> {
+    let logs = workspace_directory(root, Path::new("build/almond/logs"))?;
+    let scratch = tempfile::Builder::new()
+        .prefix("msbuild-vc-targets-")
+        .tempdir_in(&logs)?;
+    let probe = scratch.path().join("inspect.proj");
+    fs::write(&probe, format!(r#"<Project xmlns="{MSBUILD}" />"#))?;
+    let spec = CommandSpec {
+        executable: executable.to_owned(),
+        args: [
+            probe.into_os_string(),
+            "-nologo".into(),
+            "-noAutoResponse".into(),
+            "-nodeReuse:false".into(),
+            // MSBuild emits JSON when asked for multiple properties, including escaped Unicode.
+            "-getProperty:VCTargetsPath,MSBuildProjectFullPath".into(),
+        ]
+        .into(),
+        directory: root.to_owned(),
+        environment: BTreeMap::from([("VCTargetsPath".into(), None)]),
+        timeout: Duration::from_secs(30),
+    };
+    let report = spec
+        .run(&logs, "msbuild-vc-targets-", cancellation)?
+        .require_success(executable)?;
+    let bytes = fs::read(&report.stdout)?;
+    let values: serde_json::Value = serde_json::from_slice(
+        bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes),
+    )
+    .map_err(|error| {
+        format!(
+            "cannot read VCTargetsPath from {}: {error}",
+            report.stdout.display()
+        )
+    })?;
+    let path = Path::new(
+        values["Properties"]["VCTargetsPath"]
+            .as_str()
+            .unwrap_or_default(),
+    );
+    if !path.is_absolute() {
+        return Err(format!(
+            "MSBuild returned no absolute VCTargetsPath ({path:?}). See {}",
+            report.stdout.display()
+        )
+        .into());
+    }
+    let directory = dunce::canonicalize(path)
+        .map_err(|error| format!("cannot resolve VCTargetsPath {}: {error}", path.display()))?;
+    let fingerprint = fingerprint(&directory)?;
+    Ok(VcTargets {
+        directory,
+        fingerprint,
+    })
+}
+
+fn fingerprint(directory: &Path) -> Result<blake3::Hash> {
+    let mut hash = blake3::Hasher::new();
+    hash.update(directory.as_os_str().as_encoded_bytes());
+    for name in CPP_IMPORTS {
+        let file = directory.join(name);
+        let contents = fs::read(&file).map_err(|error| {
+            format!(
+                "cannot read required C++ import {}: {error}",
+                file.display()
+            )
+        })?;
+        hash.update(blake3::hash(&contents).as_bytes());
+    }
+    Ok(hash.finalize())
+}
 
 pub fn project(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u8>> {
     let mut xml = Xml::new();
@@ -32,6 +136,9 @@ pub fn project(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u8>>
     let windows = crate::toolchain::windows()?;
     xml.text("WindowsTargetPlatformVersion", &windows.sdk_version)?;
     xml.text("VCToolsVersion", &windows.msvc_toolset)?;
+    if let Some(path) = export.vc_targets_path {
+        write_vc_targets(&mut xml, path)?;
+    }
     xml.end("PropertyGroup")?;
     import(&mut xml, "Microsoft.Cpp.Default.props")?;
     for profile in project.settings.keys() {
@@ -77,6 +184,25 @@ pub fn project(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u8>>
     xml.end("ImportGroup")?;
     xml.end("Project")?;
     Ok(xml.finish())
+}
+
+fn write_vc_targets(xml: &mut Xml, directory: &Path) -> Result<()> {
+    let mut condition = "'$(VCTargetsPath)' == ''".to_owned();
+    for name in CPP_IMPORTS {
+        write!(condition, " Or !Exists('$(VCTargetsPath)\\{name}')")?;
+    }
+    let mut literal = String::new();
+    for ch in path_text(directory)?.trim_end_matches(['\\', '/']).chars() {
+        if matches!(ch, '%' | '$' | '@' | '\'' | '(' | ')' | ';' | '?' | '*') {
+            write!(literal, "%{:02X}", ch as u32)?;
+        } else {
+            literal.push(ch);
+        }
+    }
+    literal.push('\\');
+    xml.start("VCTargetsPath", &[("Condition", &condition)])?;
+    xml.0.write_event(Event::Text(BytesText::new(&literal)))?;
+    xml.end("VCTargetsPath")
 }
 
 pub fn properties(export: &Export<'_>, project: &Projection<'_>) -> Result<Vec<u8>> {
@@ -415,5 +541,22 @@ impl Xml {
         let mut contents = self.0.into_inner();
         contents.push(b'\n');
         contents
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vc_targets_path_escapes_msbuild_and_xml() -> Result<()> {
+        let mut xml = Xml::new();
+        write_vc_targets(&mut xml, Path::new(r"C:\VS & 日本\Bob's $(path); @x%25\"))?;
+        let text = String::from_utf8(xml.finish())?;
+        assert!(text.contains(r"C:\VS &amp; 日本\Bob%27s %24%28path%29%3B %40x%2525\"));
+        for name in CPP_IMPORTS {
+            assert!(text.contains(&format!(r"$(VCTargetsPath)\{name}")));
+        }
+        Ok(())
     }
 }

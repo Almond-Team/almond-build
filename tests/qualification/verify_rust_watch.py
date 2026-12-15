@@ -68,6 +68,12 @@ project "app"
 
         try:
             await_event("watch_started")
+            switched = json.loads(call([*base, "ide", "refresh", "--request", first["request"],
+                                        "--builtin-msbuild"], root, env, work / "switch-msbuild.log"))
+            assert switched["msbuild_mode"] == "builtin"
+            assert switched["solution"] == first["solution"]
+            generated = Path(switched["project_files"]["app"])
+            assert generated != Path(first["project_files"]["app"])
             before = generated.read_bytes(), database.read_bytes(), generated.stat().st_mtime_ns
             atomic_save(manifest, declaration + b"\n-- Save a comment only.\n")
             time.sleep(0.8)
@@ -84,6 +90,8 @@ project "app"
             await_event("solution_updated")
             assert "added.cpp" in generated.read_text(encoding="utf-8-sig")
             assert "added.cpp" in database.read_text(encoding="utf-8-sig")
+            request = root / "build/rider/almond/requests" / f'{first["request"]}.json'
+            assert json.loads(request.read_text(encoding="utf-8"))["msbuild_mode"] == "builtin"
             (source / "added.cpp").rename(source / "renamed.cpp")
             await_event("solution_updated")
             assert "renamed.cpp" in generated.read_text(encoding="utf-8-sig")
@@ -101,7 +109,7 @@ project "app"
                 watcher.wait(10)
             reader.join(2)
     receipt = work / "contract.json"
-    receipt.write_text(json.dumps({"solution": first, "events": revisions}, indent=2) + "\n", encoding="utf-8")
+    receipt.write_text(json.dumps({"solution": switched, "events": revisions}, indent=2) + "\n", encoding="utf-8")
     return receipt
 
 
